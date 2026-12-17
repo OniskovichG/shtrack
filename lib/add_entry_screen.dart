@@ -1,0 +1,822 @@
+import 'package:flutter/material.dart';
+import 'models.dart';
+
+class AddEntryScreen extends StatefulWidget {
+  final DateTime initialDate;
+  final AppSettings settings;
+  final Map<int, List<WorkEntry>> dayEntriesCache;
+  final WorkEntry? existingEntry;
+
+  const AddEntryScreen({
+    super.key,
+    required this.initialDate,
+    required this.settings,
+    required this.dayEntriesCache,
+    this.existingEntry,
+  });
+
+  @override
+  State<AddEntryScreen> createState() => _AddEntryScreenState();
+}
+
+class _AddEntryScreenState extends State<AddEntryScreen> {
+late DateTime _pickerMonth;
+late Set<DateTime> _selectedDates;
+late DateTime _lastTappedDate;
+late EntryType _selectedType;
+
+late int _accountingYear;
+late int _accountingMonth;
+
+late TextEditingController _hoursController;
+late TextEditingController _rateController;
+late TextEditingController _multiplierController;
+late TextEditingController _payoutAmountController;
+late TextEditingController _noteController;
+
+final List<String> _monthNames = [
+'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+];
+
+final List<String> _shortWeekDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+DateTime _normalize(DateTime d) => DateTime(d.year, d.month, d.day);
+int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+
+@override
+void initState() {
+super.initState();
+final e = widget.existingEntry;
+final start = _normalize(e?.date ?? widget.initialDate);
+_pickerMonth = DateTime(start.year, start.month);
+_selectedDates = {start};
+_lastTappedDate = start;
+_selectedType = e?.type ?? EntryType.regularShift;
+
+if (e != null && e.type == EntryType.payout && e.accountingYear != null && e.accountingMonth != null) {
+_accountingYear = e.accountingYear!;
+_accountingMonth = e.accountingMonth!;
+} else {
+_setDefaultAccountingMonth(start);
+}
+
+final initHours = e != null && e.hours > 0
+? e.hours
+: (_selectedType == EntryType.overtimeShift
+? widget.settings.lastOvertimeHours
+: widget.settings.lastRegularHours);
+
+final initRate = e != null && e.rate > 0
+? e.rate
+: (_selectedType == EntryType.overtimeShift
+? widget.settings.lastOvertimeRate
+: widget.settings.lastRegularRate);
+
+final initMult = e != null && e.type == EntryType.overtimeShift
+? 1.0
+: widget.settings.lastOvertimeMultiplier;
+
+_hoursController = TextEditingController(text: formatNumber(initHours));
+_rateController = TextEditingController(text: formatNumber(initRate));
+_multiplierController = TextEditingController(text: formatNumber(initMult));
+_payoutAmountController = TextEditingController(
+text: e != null && e.type == EntryType.payout ? formatNumber(e.amount) : '',
+);
+_noteController = TextEditingController(text: e?.note ?? '');
+}
+
+@override
+void dispose() {
+_hoursController.dispose();
+_rateController.dispose();
+_multiplierController.dispose();
+_payoutAmountController.dispose();
+_noteController.dispose();
+super.dispose();
+}
+void _setDefaultAccountingMonth(DateTime date) {
+if (date.day <= 10) {
+final prev = DateTime(date.year, date.month - 1);
+_accountingYear = prev.year;
+_accountingMonth = prev.month;
+} else {
+_accountingYear = date.year;
+_accountingMonth = date.month;
+}
+}
+
+void _changeAccountingMonth(int offset) {
+setState(() {
+final next = DateTime(_accountingYear, _accountingMonth + offset);
+_accountingYear = next.year;
+_accountingMonth = next.month;
+});
+}
+
+double get _currentMultiplier {
+if (_selectedType != EntryType.overtimeShift) return 1.0;
+final m = double.tryParse(_multiplierController.text.replaceAll(',', '.')) ?? 1.0;
+return m > 0 ? m : 1.0;
+}
+
+double get _calculatedShiftSum {
+final h = double.tryParse(_hoursController.text.replaceAll(',', '.')) ?? 0;
+final r = double.tryParse(_rateController.text.replaceAll(',', '.')) ?? 0;
+return h * r * _currentMultiplier;
+}
+
+Color _activeColorForType(EntryType type) {
+switch (type) {
+case EntryType.regularShift:
+return Colors.blue;
+case EntryType.overtimeShift:
+return Colors.orange;
+case EntryType.payout:
+return Colors.green;
+}
+}
+
+void _onTypeChanged(EntryType newType) {
+if (_selectedType == newType) return;
+setState(() {
+_selectedType = newType;
+if (newType == EntryType.payout) {
+_selectedDates = {_lastTappedDate};
+_pickerMonth = DateTime(_lastTappedDate.year, _lastTappedDate.month);
+_setDefaultAccountingMonth(_lastTappedDate);
+} else if (widget.existingEntry == null) {
+if (newType == EntryType.regularShift) {
+_hoursController.text = formatNumber(widget.settings.lastRegularHours);
+_rateController.text = formatNumber(widget.settings.lastRegularRate);
+} else if (newType == EntryType.overtimeShift) {
+_hoursController.text = formatNumber(widget.settings.lastOvertimeHours);
+_rateController.text = formatNumber(widget.settings.lastOvertimeRate);
+_multiplierController.text = formatNumber(widget.settings.lastOvertimeMultiplier);
+}
+}
+});
+}
+
+void _toggleDate(DateTime date) {
+final norm = _normalize(date);
+setState(() {
+_lastTappedDate = norm;
+if (_selectedType == EntryType.payout) {
+_selectedDates = {norm};
+_setDefaultAccountingMonth(norm);
+} else {
+if (_selectedDates.contains(norm)) {
+if (_selectedDates.length > 1) {
+_selectedDates.remove(norm);
+}
+} else {
+_selectedDates.add(norm);
+}
+}
+});
+}
+void _save() {
+if (_selectedDates.isEmpty) return;
+final List<WorkEntry> created = [];
+int counter = 0;
+
+if (_selectedType == EntryType.payout) {
+final amount = double.tryParse(_payoutAmountController.text.replaceAll(',', '.')) ?? 0;
+if (amount <= 0) return;
+
+final singleDate = _selectedDates.first;
+created.add(WorkEntry(
+id: '${DateTime.now().millisecondsSinceEpoch}_${counter++}',
+date: singleDate,
+type: EntryType.payout,
+amount: amount,
+note: _noteController.text.trim(),
+accountingYear: _accountingYear,
+accountingMonth: _accountingMonth,
+));
+Navigator.pop(context, {'entries': created, 'replacedId': widget.existingEntry?.id});
+} else {
+final hours = double.tryParse(_hoursController.text.replaceAll(',', '.')) ?? 0;
+final baseRate = double.tryParse(_rateController.text.replaceAll(',', '.')) ?? 0;
+if (hours <= 0 || baseRate <= 0) return;
+
+final mult = _currentMultiplier;
+final effectiveRate = baseRate * mult;
+if (_selectedType == EntryType.overtimeShift) {
+widget.settings.lastOvertimeMultiplier = mult;
+}
+
+for (final date in _selectedDates) {
+created.add(WorkEntry(
+id: '${DateTime.now().millisecondsSinceEpoch}_${counter++}',
+date: date,
+type: _selectedType,
+hours: hours,
+rate: effectiveRate,
+amount: hours * effectiveRate,
+note: _noteController.text.trim(),
+));
+}
+Navigator.pop(context, {
+'entries': created,
+'replacedId': widget.existingEntry?.id,
+'savedType': _selectedType,
+'savedHours': hours,
+'savedRate': baseRate,
+});
+}
+}
+
+void _saveFromTemplate(ShiftTemplate tpl) {
+if (_selectedDates.isEmpty) return;
+final List<WorkEntry> created = [];
+int counter = 0;
+
+for (final date in _selectedDates) {
+created.add(WorkEntry(
+id: '${DateTime.now().millisecondsSinceEpoch}_${counter++}',
+date: date,
+type: _selectedType,
+hours: tpl.hours,
+rate: tpl.rate,
+amount: tpl.hours * tpl.rate,
+note: _noteController.text.trim(),
+));
+}
+Navigator.pop(context, {
+'entries': created,
+'replacedId': widget.existingEntry?.id,
+});
+}
+Widget _buildCompactCalendar(bool isDark) {
+final daysInMonth = DateUtils.getDaysInMonth(_pickerMonth.year, _pickerMonth.month);
+final rawWeekday = DateTime(_pickerMonth.year, _pickerMonth.month, 1).weekday;
+final offset = (rawWeekday - widget.settings.firstDayOfWeek + 7) % 7;
+final totalCells = daysInMonth + offset;
+final rowCount = (totalCells / 7).ceil();
+final activeColor = _activeColorForType(_selectedType);
+final isPayout = _selectedType == EntryType.payout;
+
+final orderedDays = List.generate(7, (i) {
+final idx = (widget.settings.firstDayOfWeek - 1 + i) % 7;
+return _shortWeekDays[idx];
+});
+
+return Container(
+margin: const EdgeInsets.symmetric(horizontal: 6),
+padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+decoration: BoxDecoration(
+color: isDark ? const Color(0xFF1A1D21) : Colors.grey.shade50,
+border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade300),
+borderRadius: BorderRadius.circular(10),
+),
+child: Column(
+children: [
+SizedBox(
+height: 32,
+child: Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+IconButton(
+icon: const Icon(Icons.chevron_left, size: 20),
+padding: EdgeInsets.zero,
+constraints: const BoxConstraints(),
+onPressed: () => setState(() => _pickerMonth = DateTime(_pickerMonth.year, _pickerMonth.month - 1)),
+),
+Text(
+isPayout
+? '${_monthNames[_pickerMonth.month - 1]} ${_pickerMonth.year}'
+: '${_monthNames[_pickerMonth.month - 1]} ${_pickerMonth.year} (выбрано: ${_selectedDates.length})',
+style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+),
+IconButton(
+icon: const Icon(Icons.chevron_right, size: 20),
+padding: EdgeInsets.zero,
+constraints: const BoxConstraints(),
+onPressed: () => setState(() => _pickerMonth = DateTime(_pickerMonth.year, _pickerMonth.month + 1)),
+),
+],
+),
+),
+Row(
+children: orderedDays
+.map((d) => Expanded(
+child: Center(
+child: Text(d, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey)),
+),
+))
+.toList(),
+),
+const SizedBox(height: 2),
+Column(
+children: List.generate(rowCount, (r) {
+return Row(
+children: List.generate(7, (c) {
+final index = r * 7 + c;
+if (index < offset || index >= totalCells) {
+return const Expanded(child: SizedBox(height: 28));
+}
+final day = index - offset + 1;
+final date = DateTime(_pickerMonth.year, _pickerMonth.month, day);
+final isChosen = _selectedDates.contains(date);
+final existing = widget.dayEntriesCache[_dayKey(date)] ?? const <WorkEntry>[];
+
+final List<Color> dotColors = existing.map((e) {
+if (e.type == EntryType.regularShift) return Colors.blue;
+if (e.type == EntryType.overtimeShift) return Colors.orange;
+return Colors.green;
+}).toList();
+
+return Expanded(
+child: Listener(
+behavior: HitTestBehavior.opaque,
+onPointerDown: (_) => _toggleDate(date),
+child: Container(
+height: 28,
+margin: const EdgeInsets.all(1.2),
+decoration: BoxDecoration(
+color: isChosen
+? activeColor.withValues(alpha: isDark ? 0.28 : 0.16)
+: (isDark ? const Color(0xFF24282E) : Colors.grey.shade100),
+borderRadius: BorderRadius.circular(5),
+border: Border.all(
+color: isChosen ? activeColor : (isDark ? Colors.grey.shade800 : Colors.grey.shade300),
+width: isChosen ? 1.5 : 0.8,
+),
+),
+child: Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Text(
+'$day',
+style: TextStyle(
+fontWeight: isChosen ? FontWeight.bold : FontWeight.w500,
+fontSize: 11,
+height: 1.05,
+color: isChosen
+? (isDark ? Colors.white : activeColor.shade900)
+: (isDark ? Colors.grey.shade300 : Colors.black87),
+),
+),
+if (dotColors.isNotEmpty) ...[
+const SizedBox(height: 1.5),
+Row(
+mainAxisAlignment: MainAxisAlignment.center,
+children: dotColors.take(6).map((col) {
+return Container(
+margin: const EdgeInsets.symmetric(horizontal: 0.6),
+width: 3.2,
+height: 3.2,
+decoration: BoxDecoration(color: col, shape: BoxShape.circle),
+);
+}).toList(),
+),
+],
+],
+),
+),
+),
+);
+}),
+);
+}),
+),
+],
+),
+);
+}
+Widget _buildTypeTab(EntryType type, String label, bool isDark) {
+final isSelected = _selectedType == type;
+final activeColor = _activeColorForType(type);
+
+return Expanded(
+child: GestureDetector(
+onTap: () => _onTypeChanged(type),
+child: AnimatedContainer(
+duration: const Duration(milliseconds: 160),
+padding: const EdgeInsets.symmetric(vertical: 8),
+decoration: BoxDecoration(
+color: isSelected ? activeColor.withValues(alpha: isDark ? 0.28 : 0.16) : Colors.transparent,
+borderRadius: BorderRadius.circular(18),
+border: Border.all(
+color: isSelected ? activeColor : Colors.transparent,
+width: 1.5,
+),
+),
+child: Center(
+child: Text(
+label,
+maxLines: 1,
+softWrap: false,
+style: TextStyle(
+fontSize: 13,
+fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+color: isSelected
+? (isDark ? Colors.white : activeColor.shade900)
+: (isDark ? Colors.grey.shade400 : Colors.black87),
+),
+),
+),
+),
+),
+);
+}
+
+Widget _buildShiftInputsRow(String sym, bool isOvertime, bool isDark) {
+final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+
+return Column(
+crossAxisAlignment: CrossAxisAlignment.stretch,
+children: [
+Row(
+children: [
+Expanded(
+flex: isOvertime ? 3 : 2,
+child: Row(
+children: [
+const Expanded(
+child: Center(
+child: Text('Часы', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+),
+),
+Expanded(
+child: Center(
+child: Text('Ставка ($sym)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+),
+),
+if (isOvertime)
+const Expanded(
+child: Center(
+child: Text('Коэф.', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+),
+),
+],
+),
+),
+if (isOvertime) ...[
+const SizedBox(width: 8),
+const SizedBox(width: 102),
+],
+],
+),
+const SizedBox(height: 4),
+Row(
+children: [
+Expanded(
+flex: isOvertime ? 3 : 2,
+child: Container(
+height: 38,
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(19),
+border: Border.all(color: borderColor),
+),
+child: ClipRRect(
+borderRadius: BorderRadius.circular(18),
+child: Row(
+children: [
+Expanded(
+child: TextField(
+controller: _hoursController,
+textAlign: TextAlign.center,
+keyboardType: const TextInputType.numberWithOptions(decimal: true),
+style: const TextStyle(fontSize: 13.5),
+onChanged: (_) => setState(() {}),
+decoration: const InputDecoration(
+border: InputBorder.none,
+isDense: true,
+contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+),
+),
+),
+Container(width: 0.8, color: borderColor),
+Expanded(
+child: TextField(
+controller: _rateController,
+textAlign: TextAlign.center,
+keyboardType: const TextInputType.numberWithOptions(decimal: true),
+style: const TextStyle(fontSize: 13.5),
+onChanged: (_) => setState(() {}),
+decoration: const InputDecoration(
+border: InputBorder.none,
+isDense: true,
+contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+),
+),
+),
+if (isOvertime) ...[
+Container(width: 0.8, color: borderColor),
+Expanded(
+child: TextField(
+controller: _multiplierController,
+textAlign: TextAlign.center,
+keyboardType: const TextInputType.numberWithOptions(decimal: true),
+style: const TextStyle(fontSize: 13.5),
+onChanged: (_) => setState(() {}),
+decoration: const InputDecoration(
+border: InputBorder.none,
+isDense: true,
+contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+),
+),
+),
+],
+],
+),
+),
+),
+),
+if (isOvertime) ...[
+const SizedBox(width: 8),
+Container(
+width: 102,
+height: 38,
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(19),
+border: Border.all(color: borderColor),
+),
+child: ClipRRect(
+borderRadius: BorderRadius.circular(18),
+child: Row(
+children: [
+Expanded(
+child: InkWell(
+onTap: () => setState(() {
+_multiplierController.text = formatNumber(widget.settings.overtimePreset1);
+}),
+child: Center(
+child: Text(
+'×${formatNumber(widget.settings.overtimePreset1)}',
+style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+),
+),
+),
+),
+Container(width: 0.8, color: borderColor),
+Expanded(
+child: InkWell(
+onTap: () => setState(() {
+_multiplierController.text = formatNumber(widget.settings.overtimePreset2);
+}),
+child: Center(
+child: Text(
+'×${formatNumber(widget.settings.overtimePreset2)}',
+style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+),
+),
+),
+),
+],
+),
+),
+),
+],
+],
+),
+],
+);
+}
+Widget _buildQuickTemplatesRow(String sym, bool isDark) {
+final isOvertime = _selectedType == EntryType.overtimeShift;
+final tpl1 = isOvertime ? widget.settings.overtimeTpl1 : widget.settings.regularTpl1;
+final tpl2 = isOvertime ? widget.settings.overtimeTpl2 : widget.settings.regularTpl2;
+final color = _activeColorForType(_selectedType);
+
+final List<Widget> buttons = [];
+if (tpl1.enabled) {
+buttons.add(
+Expanded(
+child: OutlinedButton(
+onPressed: () => _saveFromTemplate(tpl1),
+style: OutlinedButton.styleFrom(
+foregroundColor: isDark ? Colors.white : color.shade900,
+side: BorderSide(color: color.withValues(alpha: 0.6)),
+padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+visualDensity: VisualDensity.compact,
+),
+child: Text(
+'${formatNumber(tpl1.hours)}ч / ${formatNumber(tpl1.rate)}$sym',
+maxLines: 1,
+softWrap: false,
+style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+),
+),
+),
+);
+}
+if (tpl1.enabled && tpl2.enabled) {
+buttons.add(const SizedBox(width: 8));
+}
+if (tpl2.enabled) {
+buttons.add(
+Expanded(
+child: OutlinedButton(
+onPressed: () => _saveFromTemplate(tpl2),
+style: OutlinedButton.styleFrom(
+foregroundColor: isDark ? Colors.white : color.shade900,
+side: BorderSide(color: color.withValues(alpha: 0.6)),
+padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+visualDensity: VisualDensity.compact,
+),
+child: Text(
+'${formatNumber(tpl2.hours)}ч / ${formatNumber(tpl2.rate)}$sym',
+maxLines: 1,
+softWrap: false,
+style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+),
+),
+),
+);
+}
+
+if (buttons.isEmpty) return const SizedBox.shrink();
+return Padding(
+padding: const EdgeInsets.only(top: 10),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Padding(
+padding: const EdgeInsets.only(left: 6, bottom: 5),
+child: Text(
+'Быстрый ввод',
+style: TextStyle(
+fontSize: 11.5,
+fontWeight: FontWeight.w600,
+color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+),
+),
+),
+Row(children: buttons),
+],
+),
+);
+}
+
+@override
+Widget build(BuildContext context) {
+final isDark = Theme.of(context).brightness == Brightness.dark;
+final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+final isPayout = _selectedType == EntryType.payout;
+final isOvertime = _selectedType == EntryType.overtimeShift;
+final isEditing = widget.existingEntry != null;
+final sym = widget.settings.currencySymbol;
+
+return GestureDetector(
+behavior: HitTestBehavior.translucent,
+onHorizontalDragEnd: (details) {
+final dx = details.primaryVelocity ?? 0;
+if (dx.abs() < 150) return;
+final values = EntryType.values;
+final currentIndex = values.indexOf(_selectedType);
+if (dx < 0 && currentIndex < values.length - 1) {
+_onTypeChanged(values[currentIndex + 1]);
+} else if (dx > 0 && currentIndex > 0) {
+_onTypeChanged(values[currentIndex - 1]);
+}
+},
+child: Scaffold(
+resizeToAvoidBottomInset: false,
+appBar: AppBar(
+toolbarHeight: 42,
+title: Text(
+isEditing ? 'Редактирование' : 'Новая запись',
+style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+),
+centerTitle: true,
+),
+body: SafeArea(
+top: false,
+child: Padding(
+padding: const EdgeInsets.fromLTRB(12, 2, 12, 9),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.stretch,
+children: [
+Container(
+padding: const EdgeInsets.all(3),
+decoration: BoxDecoration(
+color: isDark ? const Color(0xFF1E2228) : Colors.grey.shade200,
+borderRadius: BorderRadius.circular(20),
+),
+child: Row(
+children: [
+_buildTypeTab(EntryType.regularShift, 'Основная', isDark),
+_buildTypeTab(EntryType.overtimeShift, 'Переработка', isDark),
+_buildTypeTab(EntryType.payout, 'Выплата', isDark),
+],
+),
+),
+const SizedBox(height: 6),
+_buildCompactCalendar(isDark),
+const SizedBox(height: 8),
+if (!isPayout) ...[
+_buildShiftInputsRow(sym, isOvertime, isDark),
+const SizedBox(height: 8),
+Container(
+padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+decoration: BoxDecoration(
+color: isDark ? const Color(0xFF1E2228) : Colors.grey.shade100,
+borderRadius: BorderRadius.circular(8),
+),
+child: Text(
+_selectedDates.length > 1
+? 'Смена: ${formatNumber(_calculatedShiftSum)} $sym  •  Всего (${_selectedDates.length} дн.): ${formatNumber(_calculatedShiftSum * _selectedDates.length)} $sym'
+: 'Итого за смену: ${formatNumber(_calculatedShiftSum)} $sym',
+style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+textAlign: TextAlign.center,
+),
+),
+_buildQuickTemplatesRow(sym, isDark),
+const SizedBox(height: 12),
+] else ...[
+const Center(
+child: Text('Учет за месяц', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+),
+const SizedBox(height: 4),
+Container(
+height: 38,
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(19),
+border: Border.all(color: borderColor),
+),
+child: Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+IconButton(
+icon: const Icon(Icons.chevron_left, size: 20),
+padding: EdgeInsets.zero,
+onPressed: () => _changeAccountingMonth(-1),
+),
+Text(
+'${_monthNames[_accountingMonth - 1]} $_accountingYear',
+style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+),
+IconButton(
+icon: const Icon(Icons.chevron_right, size: 20),
+padding: EdgeInsets.zero,
+onPressed: () => _changeAccountingMonth(1),
+),
+],
+),
+),
+const SizedBox(height: 10),
+Container(
+height: 38,
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(19),
+border: Border.all(color: borderColor),
+),
+child: ClipRRect(
+borderRadius: BorderRadius.circular(18),
+child: TextField(
+controller: _payoutAmountController,
+keyboardType: const TextInputType.numberWithOptions(decimal: true),
+style: const TextStyle(fontSize: 13.5),
+decoration: InputDecoration(
+hintText: 'Сумма выплаты ($sym)',
+border: InputBorder.none,
+isDense: true,
+contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+),
+),
+),
+),
+const SizedBox(height: 10),
+],
+Container(
+height: 38,
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(19),
+border: Border.all(color: borderColor),
+),
+child: ClipRRect(
+borderRadius: BorderRadius.circular(18),
+child: TextField(
+controller: _noteController,
+style: const TextStyle(fontSize: 13.5),
+decoration: InputDecoration(
+hintText: isPayout ? 'Комментарий (например: Аванс)' : 'Заметка (необязательно)',
+border: InputBorder.none,
+isDense: true,
+contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+),
+),
+),
+),
+  const Spacer(),
+  FilledButton(
+    onPressed: _save,
+    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
+    child: Text(isEditing ? 'Сохранить изменения' : 'Сохранить', style: const TextStyle(fontSize: 15)),
+  ),
+],
+),
+),
+),
+),
+);
+}
+}
+
+extension on Color {
+  Color get shade900 => HSLColor.fromColor(this).withLightness(0.28).toColor();
+}
