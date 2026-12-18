@@ -744,7 +744,8 @@ if (index < leadingEmpty) return const SizedBox.shrink();
 final dayNum = index - leadingEmpty + 1;
 final cellDate = DateTime(monthDate.year, monthDate.month, dayNum);
 final isSelected = _selectedDates.contains(cellDate);
-final dayEntries = widget.dayEntriesCache[_dayKey(cellDate)] ?? const [];
+final dayEntries = (widget.dayEntriesCache[_dayKey(cellDate)] ?? const [])
+    .where((e) => !e.isDisabled);
 
 final hasReg = dayEntries.any((e) => e.type == EntryType.regularShift);
 final hasOv = dayEntries.any((e) => e.type == EntryType.overtimeShift);

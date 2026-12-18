@@ -153,6 +153,7 @@ for (final month in sortedMonths) {
   final payouts = List<double>.filled(daysInMonth + 1, 0);
 
   for (final e in entries) {
+    if (e.isDisabled) continue;
     if (e.date.year == config.year && e.date.month == month) {
       final d = e.date.day;
       if (e.type == EntryType.regularShift) {

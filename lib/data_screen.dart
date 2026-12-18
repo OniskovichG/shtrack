@@ -70,30 +70,31 @@ return h == h.roundToDouble() ? '${h.toInt()} ч' : '${h.toStringAsFixed(1)} ч'
 }
 
 List<_MonthStats> _calculateYearStats() {
-final months = List.generate(12, (i) => _MonthStats(i + 1));
+  final months = List.generate(12, (i) => _MonthStats(i + 1));
 
-for (final e in widget.entries) {
-if (e.type == EntryType.payout) {
-final targetYear = e.accountingYear ?? e.date.year;
-if (targetYear == _year) {
-final targetMonth = (e.accountingMonth ?? e.date.month).clamp(1, 12);
-months[targetMonth - 1].payouts += e.amount;
-}
-} else if (e.date.year == _year) {
-final m = months[e.date.month - 1];
-if (e.type == EntryType.regularShift) {
-m.regHours += e.hours;
-m.regPay += e.amount;
-m.workDays.add(e.date.day);
-} else if (e.type == EntryType.overtimeShift) {
-m.otHours += e.hours;
-m.otPay += e.amount;
-m.workDays.add(e.date.day);
-}
-}
-}
+  for (final e in widget.entries) {
+    if (e.isDisabled) continue;
+    if (e.type == EntryType.payout) {
+      final targetYear = e.accountingYear ?? e.date.year;
+      if (targetYear == _year) {
+        final targetMonth = (e.accountingMonth ?? e.date.month).clamp(1, 12);
+        months[targetMonth - 1].payouts += e.amount;
+      }
+    } else if (e.date.year == _year) {
+      final m = months[e.date.month - 1];
+      if (e.type == EntryType.regularShift) {
+        m.regHours += e.hours;
+        m.regPay += e.amount;
+        m.workDays.add(e.date.day);
+      } else if (e.type == EntryType.overtimeShift) {
+        m.otHours += e.hours;
+        m.otPay += e.amount;
+        m.workDays.add(e.date.day);
+      }
+    }
+  }
 
-return months;
+  return months;
 }
 
 void _openExcelSheet() {

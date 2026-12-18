@@ -322,10 +322,12 @@ final date = DateTime(_pickerMonth.year, _pickerMonth.month, day);
 final isChosen = _selectedDates.contains(date);
 final existing = widget.dayEntriesCache[_dayKey(date)] ?? const <WorkEntry>[];
 
-final List<Color> dotColors = existing.map((e) {
-if (e.type == EntryType.regularShift) return Colors.blue;
-if (e.type == EntryType.overtimeShift) return Colors.orange;
-return Colors.green;
+final List<Color> dotColors = existing
+    .where((e) => !e.isDisabled)
+    .map((e) {
+  if (e.type == EntryType.regularShift) return Colors.blue;
+  if (e.type == EntryType.overtimeShift) return Colors.orange;
+  return Colors.green;
 }).toList();
 
 return Expanded(
