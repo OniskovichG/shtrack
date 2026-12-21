@@ -348,13 +348,15 @@ _entries.addAll(newEntries);
 _rebuildCache();
 
 if (savedType == EntryType.regularShift && savedHours != null && savedRate != null) {
-widget.settings.lastRegularHours = savedHours;
-widget.settings.lastRegularRate = savedRate;
-widget.onSettingsChanged();
+  widget.settings.lastRegularHours = savedHours;
+  widget.settings.lastRegularRate = savedRate;
+  widget.settings.lastOvertimeRate = savedRate;
+  widget.onSettingsChanged();
 } else if (savedType == EntryType.overtimeShift && savedHours != null && savedRate != null) {
-widget.settings.lastOvertimeHours = savedHours;
-widget.settings.lastOvertimeRate = savedRate;
-widget.onSettingsChanged();
+  widget.settings.lastOvertimeHours = savedHours;
+  widget.settings.lastRegularRate = savedRate;
+  widget.settings.lastOvertimeRate = savedRate;
+  widget.onSettingsChanged();
 }
 });
 await StorageService.saveEntries(_entries);

@@ -35,21 +35,13 @@ late CellDisplayMode _cellDisplayMode;
 late TextEditingController _mult1Ctrl;
 late TextEditingController _mult2Ctrl;
 
-late bool _reg1Enabled;
-late TextEditingController _reg1HoursCtrl;
-late TextEditingController _reg1RateCtrl;
+late bool _regEnabled;
+late TextEditingController _regHoursCtrl;
+late TextEditingController _regRateCtrl;
 
-late bool _reg2Enabled;
-late TextEditingController _reg2HoursCtrl;
-late TextEditingController _reg2RateCtrl;
-
-late bool _ov1Enabled;
-late TextEditingController _ov1HoursCtrl;
-late TextEditingController _ov1RateCtrl;
-
-late bool _ov2Enabled;
-late TextEditingController _ov2HoursCtrl;
-late TextEditingController _ov2RateCtrl;
+late bool _ovEnabled;
+late TextEditingController _ovHoursCtrl;
+late TextEditingController _ovRateCtrl;
 
 bool _popped = false;
 late final PageController _pageController;
@@ -58,63 +50,47 @@ final List<String> _shortDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб',
 
 @override
 void initState() {
-  super.initState();
-  _pageController = PageController(initialPage: 0);
-  final s = widget.settings;
-  _themeMode = s.themeMode;
-  _currencyType = s.currencyType;
-  _customSymbolCtrl = TextEditingController(text: s.customSymbol);
-  _customNameCtrl = TextEditingController(text: s.customName);
-  _firstDayOfWeek = s.firstDayOfWeek;
-  _cellDisplayMode = s.cellDisplayMode;
+super.initState();
+_pageController = PageController(initialPage: 0);
+final s = widget.settings;
+_themeMode = s.themeMode;
+_currencyType = s.currencyType;
+_customSymbolCtrl = TextEditingController(text: s.customSymbol);
+_customNameCtrl = TextEditingController(text: s.customName);
+_firstDayOfWeek = s.firstDayOfWeek;
+_cellDisplayMode = s.cellDisplayMode;
 
-  _mult1Ctrl = TextEditingController(text: formatNumber(s.overtimePreset1));
-  _mult2Ctrl = TextEditingController(text: formatNumber(s.overtimePreset2));
+_mult1Ctrl = TextEditingController(text: formatNumber(s.overtimePreset1));
+_mult2Ctrl = TextEditingController(text: formatNumber(s.overtimePreset2));
 
-  _reg1Enabled = s.regularTpl1.enabled;
-  _reg1HoursCtrl = TextEditingController(text: formatNumber(s.regularTpl1.hours));
-  _reg1RateCtrl = TextEditingController(text: formatNumber(s.regularTpl1.rate));
+_regEnabled = s.regularTpl1.enabled;
+_regHoursCtrl = TextEditingController(text: formatNumber(s.regularTpl1.hours));
+_regRateCtrl = TextEditingController(text: formatNumber(s.regularTpl1.rate));
 
-  _reg2Enabled = s.regularTpl2.enabled;
-  _reg2HoursCtrl = TextEditingController(text: formatNumber(s.regularTpl2.hours));
-  _reg2RateCtrl = TextEditingController(text: formatNumber(s.regularTpl2.rate));
-
-  _ov1Enabled = s.overtimeTpl1.enabled;
-  _ov1HoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.hours));
-  _ov1RateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.rate));
-
-  _ov2Enabled = s.overtimeTpl2.enabled;
-  _ov2HoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl2.hours));
-  _ov2RateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl2.rate));
+_ovEnabled = s.overtimeTpl1.enabled;
+_ovHoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.hours));
+_ovRateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.rate));
 }
 
 void _syncFromSettings() {
-  final s = widget.settings;
-  _themeMode = s.themeMode;
-  _currencyType = s.currencyType;
-  _customSymbolCtrl.text = s.customSymbol;
-  _customNameCtrl.text = s.customName;
-  _firstDayOfWeek = s.firstDayOfWeek;
-  _cellDisplayMode = s.cellDisplayMode;
+final s = widget.settings;
+_themeMode = s.themeMode;
+_currencyType = s.currencyType;
+_customSymbolCtrl.text = s.customSymbol;
+_customNameCtrl.text = s.customName;
+_firstDayOfWeek = s.firstDayOfWeek;
+_cellDisplayMode = s.cellDisplayMode;
 
-  _mult1Ctrl.text = formatNumber(s.overtimePreset1);
-  _mult2Ctrl.text = formatNumber(s.overtimePreset2);
+_mult1Ctrl.text = formatNumber(s.overtimePreset1);
+_mult2Ctrl.text = formatNumber(s.overtimePreset2);
 
-  _reg1Enabled = s.regularTpl1.enabled;
-  _reg1HoursCtrl.text = formatNumber(s.regularTpl1.hours);
-  _reg1RateCtrl.text = formatNumber(s.regularTpl1.rate);
+_regEnabled = s.regularTpl1.enabled;
+_regHoursCtrl.text = formatNumber(s.regularTpl1.hours);
+_regRateCtrl.text = formatNumber(s.regularTpl1.rate);
 
-  _reg2Enabled = s.regularTpl2.enabled;
-  _reg2HoursCtrl.text = formatNumber(s.regularTpl2.hours);
-  _reg2RateCtrl.text = formatNumber(s.regularTpl2.rate);
-
-  _ov1Enabled = s.overtimeTpl1.enabled;
-  _ov1HoursCtrl.text = formatNumber(s.overtimeTpl1.hours);
-  _ov1RateCtrl.text = formatNumber(s.overtimeTpl1.rate);
-
-  _ov2Enabled = s.overtimeTpl2.enabled;
-  _ov2HoursCtrl.text = formatNumber(s.overtimeTpl2.hours);
-  _ov2RateCtrl.text = formatNumber(s.overtimeTpl2.rate);
+_ovEnabled = s.overtimeTpl1.enabled;
+_ovHoursCtrl.text = formatNumber(s.overtimeTpl1.hours);
+_ovRateCtrl.text = formatNumber(s.overtimeTpl1.rate);
 }
 
 @override
@@ -124,14 +100,10 @@ _customSymbolCtrl.dispose();
 _customNameCtrl.dispose();
 _mult1Ctrl.dispose();
 _mult2Ctrl.dispose();
-_reg1HoursCtrl.dispose();
-_reg1RateCtrl.dispose();
-_reg2HoursCtrl.dispose();
-_reg2RateCtrl.dispose();
-_ov1HoursCtrl.dispose();
-_ov1RateCtrl.dispose();
-_ov2HoursCtrl.dispose();
-_ov2RateCtrl.dispose();
+_regHoursCtrl.dispose();
+_regRateCtrl.dispose();
+_ovHoursCtrl.dispose();
+_ovRateCtrl.dispose();
 super.dispose();
 }
 double _parseNum(TextEditingController ctrl, double fallback) {
@@ -152,24 +124,14 @@ s.overtimePreset1 = _parseNum(_mult1Ctrl, 1.5);
 s.overtimePreset2 = _parseNum(_mult2Ctrl, 2.0);
 
 s.regularTpl1 = ShiftTemplate(
-enabled: _reg1Enabled,
-hours: _parseNum(_reg1HoursCtrl, 8),
-rate: _parseNum(_reg1RateCtrl, 500),
-);
-s.regularTpl2 = ShiftTemplate(
-enabled: _reg2Enabled,
-hours: _parseNum(_reg2HoursCtrl, 12),
-rate: _parseNum(_reg2RateCtrl, 500),
+enabled: _regEnabled,
+hours: _parseNum(_regHoursCtrl, 8),
+rate: _parseNum(_regRateCtrl, 500),
 );
 s.overtimeTpl1 = ShiftTemplate(
-enabled: _ov1Enabled,
-hours: _parseNum(_ov1HoursCtrl, 2),
-rate: _parseNum(_ov1RateCtrl, 750),
-);
-s.overtimeTpl2 = ShiftTemplate(
-enabled: _ov2Enabled,
-hours: _parseNum(_ov2HoursCtrl, 4),
-rate: _parseNum(_ov2RateCtrl, 1000),
+enabled: _ovEnabled,
+hours: _parseNum(_ovHoursCtrl, 2),
+rate: _parseNum(_ovRateCtrl, 750),
 );
 }
 
@@ -272,61 +234,86 @@ color: isSelected
 );
 }
 Widget _buildTemplateEditor({
-required bool enabled,
-required ValueChanged<bool> onToggle,
-required TextEditingController hoursCtrl,
-required TextEditingController rateCtrl,
-required String sym,
+  required bool enabled,
+  required ValueChanged<bool> onToggle,
+  required TextEditingController hoursCtrl,
+  required TextEditingController rateCtrl,
+  required String sym,
+  required Color accentColor,
 }) {
-return Padding(
-padding: const EdgeInsets.only(bottom: 8),
-child: Row(
-children: [
-SizedBox(
-width: 44,
-height: 32,
-child: Transform.scale(
-scale: 0.82,
-alignment: Alignment.centerLeft,
-child: Switch(
-value: enabled,
-onChanged: onToggle,
-materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-),
-),
-),
-Expanded(
-child: TextField(
-controller: hoursCtrl,
-enabled: enabled,
-keyboardType: const TextInputType.numberWithOptions(decimal: true),
-style: const TextStyle(fontSize: 13),
-decoration: const InputDecoration(
-labelText: 'Часы',
-isDense: true,
-contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-border: OutlineInputBorder(),
-),
-),
-),
-const SizedBox(width: 8),
-Expanded(
-child: TextField(
-controller: rateCtrl,
-enabled: enabled,
-keyboardType: const TextInputType.numberWithOptions(decimal: true),
-style: const TextStyle(fontSize: 13),
-decoration: InputDecoration(
-labelText: 'Ставка ($sym)',
-isDense: true,
-contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-border: OutlineInputBorder(),
-),
-),
-),
-],
-),
-);
+  final borderColor = enabled
+      ? accentColor.withValues(alpha: 0.75)
+      : accentColor.withValues(alpha: 0.3);
+
+  OutlineInputBorder capsuleBorder(Color color, [double width = 1.4]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(20),
+        borderSide: BorderSide(color: color, width: width),
+      );
+
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 42,
+          height: 34,
+          child: Transform.scale(
+            scale: 0.82,
+            alignment: Alignment.centerLeft,
+            child: Switch(
+              value: enabled,
+              onChanged: onToggle,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          
+        child: SizedBox(
+            height: 34,
+            child: TextField(
+              controller: hoursCtrl,
+              enabled: enabled,
+              textAlign: TextAlign.center,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              decoration: InputDecoration(
+                labelText: 'Часы',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                enabledBorder: capsuleBorder(borderColor),
+                focusedBorder: capsuleBorder(accentColor, 1.8),
+                disabledBorder: capsuleBorder(borderColor),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: SizedBox(
+            height: 34,
+            child: TextField(
+              controller: rateCtrl,
+              enabled: enabled,
+              textAlign: TextAlign.center,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              decoration: InputDecoration(
+                labelText: 'Сумма ($sym)',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                enabledBorder: capsuleBorder(borderColor),
+                focusedBorder: capsuleBorder(accentColor, 1.8),
+                disabledBorder: capsuleBorder(borderColor),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 @override
@@ -346,59 +333,75 @@ if (didPop) return;
 _saveAndPop();
 },
 child: Scaffold(
-  appBar: AppBar(
-    automaticallyImplyLeading: false,
-    titleSpacing: 0,
-    title: LayoutBuilder(
-      builder: (context, constraints) {
-        return AnimatedBuilder(
-          animation: _pageController,
-          builder: (context, _) {
-            final page = (_pageController.hasClients &&
-                _pageController.position.hasContentDimensions)
-                ? (_pageController.page ?? 0.0)
-                : 0.0;
-            final w = constraints.maxWidth;
-            final shift = w * 0.45;
+appBar: AppBar(
+automaticallyImplyLeading: false,
+titleSpacing: 0,
+title: LayoutBuilder(
+builder: (context, constraints) {
+return AnimatedBuilder(
+animation: _pageController,
+builder: (context, _) {
+final page = (_pageController.hasClients &&
+_pageController.position.hasContentDimensions)
+? (_pageController.page ?? 0.0)
+: 0.0;
+final w = constraints.maxWidth;
+final shift = w * 0.45;
 
-            return SizedBox(
-              height: kToolbarHeight,
-              width: w,
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  Transform.translate(
-                    offset: Offset(-page * shift, 0),
-                    child: Opacity(
-                      opacity: (1.0 - page * 0.65).clamp(0.35, 1.0),
-                      child: const Text(
-                        'Настройки',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                      ),
-                    ),
-                  ),
-                  Transform.translate(
-                    offset: Offset((1.0 - page) * shift, 0),
-                    child: Opacity(
-                      opacity: (0.35 + page * 0.65).clamp(0.35, 1.0),
-                      child: const Text(
-                        'Данные',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    ),
-  ),
-
+return SizedBox(
+height: kToolbarHeight,
+width: w,
+child: Stack(
+alignment: Alignment.center,
+clipBehavior: Clip.none,
+children: [
+Transform.translate(
+offset: Offset(-page * shift, 0),
+child: GestureDetector(
+behavior: HitTestBehavior.opaque,
+onTap: () => _pageController.animateToPage(
+0,
+duration: const Duration(milliseconds: 190),
+curve: Curves.easeOutCubic,
+),
+child: Opacity(
+opacity: (1.0 - page * 0.65).clamp(0.35, 1.0),
+child: const Text(
+'Настройки',
+style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+),
+),
+),
+),
+Transform.translate(
+offset: Offset((1.0 - page) * shift, 0),
+child: GestureDetector(
+behavior: HitTestBehavior.opaque,
+onTap: () => _pageController.animateToPage(
+1,
+duration: const Duration(milliseconds: 190),
+curve: Curves.easeOutCubic,
+),
+child: Opacity(
+opacity: (0.35 + page * 0.65).clamp(0.35, 1.0),
+child: const Text(
+'Данные',
+style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+),
+),
+),
+),
+],
+),
+);
+},
+);
+},
+),
+),
 body: PageView(
 controller: _pageController,
+physics: const _FastSwipePagePhysics(speedMultiplier: 1.35),
 allowImplicitScrolling: true,
 children: [
 ListView(
@@ -418,115 +421,161 @@ onSelectionChanged: (val) => setState(() => _themeMode = val.first),
 ),
 const SizedBox(height: 18),
 
-  _sectionTitle('Валюта'),
-  SegmentedButton<String>(
-    showSelectedIcon: false,
-    style: _compactSegmentStyle(),
-    segments: [
-      ButtonSegment(value: 'rub', label: _oneLineText('Рубль (₽)')),
-      ButtonSegment(value: 'usd', label: _oneLineText('Доллар (\$)')),
-      ButtonSegment(value: 'custom', label: _oneLineText('Своя')),
-    ],
-    selected: {_currencyType},
-    onSelectionChanged: (val) => setState(() => _currencyType = val.first),
-  ),
-  if (_currencyType == 'custom') ...[
-    const SizedBox(height: 12),
-    const Row(
-      children: [
-        SizedBox(
-          width: 105,
-          child: Padding(
-            padding: EdgeInsets.only(left: 12),
-            child: Text('Значок', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          ),
-        ),
-        SizedBox(width: 1),
-        Expanded(
-          child: Padding(
-            padding: EdgeInsets.only(left: 14),
-            child: Text('Наименование', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          ),
-        ),
-      ],
-    ),
-    const SizedBox(height: 6),
-    Container(
-      height: 40,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(19),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 105,
-              child: TextField(
-                controller: _customSymbolCtrl,
-                maxLength: 5,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14),
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  counterText: '',
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                ),
-              ),
-            ),
-            Container(width: 0.8, color: borderColor),
-            Expanded(
-              child: TextField(
-                controller: _customNameCtrl,
-                style: const TextStyle(fontSize: 14),
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  ],
-  const SizedBox(height: 18),
+_sectionTitle('Валюта'),
+SegmentedButton<String>(
+showSelectedIcon: false,
+style: _compactSegmentStyle(),
+segments: [
+ButtonSegment(value: 'rub', label: _oneLineText('Рубль (₽)')),
+ButtonSegment(value: 'usd', label: _oneLineText('Доллар (\$)')),
+ButtonSegment(value: 'custom', label: _oneLineText('Своя')),
+],
+selected: {_currencyType},
+onSelectionChanged: (val) => setState(() => _currencyType = val.first),
+),
+if (_currencyType == 'custom') ...[
+const SizedBox(height: 12),
+const Row(
+children: [
+SizedBox(
+width: 105,
+child: Padding(
+padding: EdgeInsets.only(left: 12),
+child: Text('Значок', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+),
+),
+SizedBox(width: 1),
+Expanded(
+child: Padding(
+padding: EdgeInsets.only(left: 14),
+child: Text('Наименование', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+),
+),
+],
+),
+const SizedBox(height: 6),
+Container(
+height: 40,
+decoration: BoxDecoration(
+borderRadius: BorderRadius.circular(20),
+border: Border.all(color: borderColor),
+),
+child: ClipRRect(
+borderRadius: BorderRadius.circular(19),
+child: Row(
+children: [
+SizedBox(
+width: 105,
+child: TextField(
+controller: _customSymbolCtrl,
+maxLength: 5,
+textAlign: TextAlign.center,
+style: const TextStyle(fontSize: 14),
+onChanged: (_) => setState(() {}),
+decoration: const InputDecoration(
+counterText: '',
+border: InputBorder.none,
+isDense: true,
+contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+),
+),
+),
+Container(width: 0.8, color: borderColor),
+Expanded(
+child: TextField(
+controller: _customNameCtrl,
+style: const TextStyle(fontSize: 14),
+decoration: const InputDecoration(
+border: InputBorder.none,
+isDense: true,
+contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+),
+),
+),
+],
+),
+),
+),
+],
+const SizedBox(height: 18),
 
-  _sectionTitle('Первый день недели'),
-  _buildWeekDayBar(isDark),
-  const SizedBox(height: 18),
+_sectionTitle('Первый день недели'),
+_buildWeekDayBar(isDark),
+const SizedBox(height: 18),
 
+_sectionTitle('Отображение в ячейках календаря'),
+RadioListTile<CellDisplayMode>(
+dense: true,
+contentPadding: EdgeInsets.zero,
+title: const Text('Часы и сумма (например: 8/4000)'),
+value: CellDisplayMode.hoursAndAmount,
+groupValue: _cellDisplayMode,
+onChanged: (val) => setState(() => _cellDisplayMode = val!),
+),
+RadioListTile<CellDisplayMode>(
+dense: true,
+contentPadding: EdgeInsets.zero,
+title: const Text('Только сумма'),
+value: CellDisplayMode.amountOnly,
+groupValue: _cellDisplayMode,
+onChanged: (val) => setState(() => _cellDisplayMode = val!),
+),
+RadioListTile<CellDisplayMode>(
+dense: true,
+contentPadding: EdgeInsets.zero,
+title: const Text('Только часы'),
+value: CellDisplayMode.hoursOnly,
+groupValue: _cellDisplayMode,
+onChanged: (val) => setState(() => _cellDisplayMode = val!),
+),
+RadioListTile<CellDisplayMode>(
+dense: true,
+contentPadding: EdgeInsets.zero,
+title: const Text('Только цветные точки смен'),
+value: CellDisplayMode.dotsOnly,
+groupValue: _cellDisplayMode,
+onChanged: (val) => setState(() => _cellDisplayMode = val!),
+),
+const SizedBox(height: 14),
   _sectionTitle('Кнопки коэффициента переработки'),
   Row(
     children: [
       Expanded(
-        child: TextField(
-          controller: _mult1Ctrl,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          style: const TextStyle(fontSize: 13),
-          decoration: const InputDecoration(
-            labelText: 'Кнопка 1 (напр. 1.5)',
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            border: OutlineInputBorder(),
+        child: SizedBox(
+          height: 34,
+          child: TextField(
+            controller: _mult1Ctrl,
+            textAlign: TextAlign.center,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 13.5),
+            decoration: InputDecoration(
+              labelText: 'Кнопка 1 (напр. 1.5)',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
           ),
         ),
       ),
       const SizedBox(width: 10),
       Expanded(
-        child: TextField(
-          controller: _mult2Ctrl,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          style: const TextStyle(fontSize: 13),
-          decoration: const InputDecoration(
-            labelText: 'Кнопка 2 (напр. 2.0)',
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            border: OutlineInputBorder(),
+        child: SizedBox(
+          height: 34,
+          child: TextField(
+            controller: _mult2Ctrl,
+            textAlign: TextAlign.center,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 13.5),
+            decoration: InputDecoration(
+              labelText: 'Кнопка 2 (напр. 2.0)',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
           ),
         ),
       ),
@@ -534,74 +583,25 @@ const SizedBox(height: 18),
   ),
   const SizedBox(height: 18),
 
-  _sectionTitle('Быстрые шаблоны: Основная смена'),
+  _sectionTitle('Быстрые шаблоны'),
   _buildTemplateEditor(
-    enabled: _reg1Enabled,
-    onToggle: (v) => setState(() => _reg1Enabled = v),
-    hoursCtrl: _reg1HoursCtrl,
-    rateCtrl: _reg1RateCtrl,
+    enabled: _regEnabled,
+    onToggle: (v) => setState(() => _regEnabled = v),
+    hoursCtrl: _regHoursCtrl,
+    rateCtrl: _regRateCtrl,
     sym: sym,
-  ),
-  _buildTemplateEditor(
-    enabled: _reg2Enabled,
-    onToggle: (v) => setState(() => _reg2Enabled = v),
-    hoursCtrl: _reg2HoursCtrl,
-    rateCtrl: _reg2RateCtrl,
-    sym: sym,
-  ),
-  const SizedBox(height: 14),
-
-  _sectionTitle('Быстрые шаблоны: Переработка'),
-  _buildTemplateEditor(
-    enabled: _ov1Enabled,
-    onToggle: (v) => setState(() => _ov1Enabled = v),
-    hoursCtrl: _ov1HoursCtrl,
-    rateCtrl: _ov1RateCtrl,
-    sym: sym,
+    accentColor: Colors.blue,
   ),
   _buildTemplateEditor(
-    enabled: _ov2Enabled,
-    onToggle: (v) => setState(() => _ov2Enabled = v),
-    hoursCtrl: _ov2HoursCtrl,
-    rateCtrl: _ov2RateCtrl,
+    enabled: _ovEnabled,
+    onToggle: (v) => setState(() => _ovEnabled = v),
+    hoursCtrl: _ovHoursCtrl,
+    rateCtrl: _ovRateCtrl,
     sym: sym,
-  ),
-  const SizedBox(height: 18),
-
-  _sectionTitle('Отображение в ячейках календаря'),
-  RadioListTile<CellDisplayMode>(
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    title: const Text('Часы и сумма (например: 8/4000)'),
-    value: CellDisplayMode.hoursAndAmount,
-    groupValue: _cellDisplayMode,
-    onChanged: (val) => setState(() => _cellDisplayMode = val!),
-  ),
-  RadioListTile<CellDisplayMode>(
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    title: const Text('Только сумма'),
-    value: CellDisplayMode.amountOnly,
-    groupValue: _cellDisplayMode,
-    onChanged: (val) => setState(() => _cellDisplayMode = val!),
-  ),
-  RadioListTile<CellDisplayMode>(
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    title: const Text('Только часы'),
-    value: CellDisplayMode.hoursOnly,
-    groupValue: _cellDisplayMode,
-    onChanged: (val) => setState(() => _cellDisplayMode = val!),
-  ),
-  RadioListTile<CellDisplayMode>(
-    dense: true,
-    contentPadding: EdgeInsets.zero,
-    title: const Text('Только цветные точки смен'),
-    value: CellDisplayMode.dotsOnly,
-    groupValue: _cellDisplayMode,
-    onChanged: (val) => setState(() => _cellDisplayMode = val!),
+    accentColor: Colors.orange,
   ),
   const SizedBox(height: 10),
+
 ],
 ),
 
@@ -624,7 +624,6 @@ const SizedBox(height: 18),
     },
     onOpenClearDates: _openClearDatesScreen,
   ),
-
 ],
 ),
   bottomNavigationBar: SafeArea(
@@ -647,6 +646,38 @@ Widget _sectionTitle(String text) {
     child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
   );
 }
+}
+
+class _FastSwipePagePhysics extends PageScrollPhysics {
+  final double speedMultiplier;
+
+  const _FastSwipePagePhysics({
+    super.parent,
+    this.speedMultiplier = 1.35,
+  });
+
+  @override
+  _FastSwipePagePhysics applyTo(ScrollPhysics? ancestor) {
+    return _FastSwipePagePhysics(
+      parent: buildParent(ancestor),
+      speedMultiplier: speedMultiplier,
+    );
+  }
+
+  @override
+  double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
+    return super.applyPhysicsToUserOffset(position, offset * speedMultiplier);
+  }
+
+  @override
+  SpringDescription get spring => const SpringDescription(
+    mass: 0.7,
+    stiffness: 260.0,
+    damping: 28.0,
+  );
+
+  @override
+  double get minFlingVelocity => 120.0;
 }
 class ClearEntriesScreen extends StatefulWidget {
   final AppSettings settings;
@@ -757,11 +788,13 @@ onPressed: () => _pageController.nextPage(duration: const Duration(milliseconds:
 ),
 ),
 Row(
-children: orderedWeekDays.map((d) => Expanded(
+children: orderedWeekDays
+.map((d) => Expanded(
 child: Center(
 child: Text(d, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: isDark ? Colors.grey.shade400 : Colors.grey.shade600)),
 ),
-)).toList(),
+))
+.toList(),
 ),
 const SizedBox(height: 6),
 Expanded(
@@ -781,7 +814,7 @@ final dayNum = index - leadingEmpty + 1;
 final cellDate = DateTime(monthDate.year, monthDate.month, dayNum);
 final isSelected = _selectedDates.contains(cellDate);
 final dayEntries = (widget.dayEntriesCache[_dayKey(cellDate)] ?? const [])
-    .where((e) => !e.isDisabled);
+.where((e) => !e.isDisabled);
 
 final hasReg = dayEntries.any((e) => e.type == EntryType.regularShift);
 final hasOv = dayEntries.any((e) => e.type == EntryType.overtimeShift);
@@ -832,105 +865,106 @@ if (hasPay) _dot(Colors.green),
 ],
 );
 }
+
 @override
 Widget build(BuildContext context) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final firstDay = widget.settings.firstDayOfWeek;
-  final orderedWeekDays = List.generate(7, (i) => _shortWeekDays[(firstDay - 1 + i) % 7]);
+final isDark = Theme.of(context).brightness == Brightness.dark;
+final firstDay = widget.settings.firstDayOfWeek;
+final orderedWeekDays = List.generate(7, (i) => _shortWeekDays[(firstDay - 1 + i) % 7]);
 
-  return Scaffold(
-    appBar: AppBar(
-      title: const Text('Очистка записей', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-      centerTitle: true,
-      actions: [
-        if (_selectedDates.isNotEmpty)
-          TextButton(
-            onPressed: () => setState(() => _selectedDates.clear()),
-            child: const Text('Сбросить'),
-          ),
-      ],
-    ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '1. Выберите типы записей для удаления:',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey.shade400 : Colors.grey.shade700),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilterChip(
-                      label: const Text('Основные', style: TextStyle(fontSize: 12)),
-                      selected: _clearRegular,
-                      selectedColor: Colors.blue.withValues(alpha: 0.25),
-                      showCheckmark: true,
-                      onSelected: (v) => setState(() => _clearRegular = v),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: FilterChip(
-                      label: const Text('Переработки', style: TextStyle(fontSize: 12)),
-                      selected: _clearOvertime,
-                      selectedColor: Colors.orange.withValues(alpha: 0.25),
-                      showCheckmark: true,
-                      onSelected: (v) => setState(() => _clearOvertime = v),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: FilterChip(
-                      label: const Text('Выплаты', style: TextStyle(fontSize: 12)),
-                      selected: _clearPayouts,
-                      selectedColor: Colors.green.withValues(alpha: 0.25),
-                      showCheckmark: true,
-                      onSelected: (v) => setState(() => _clearPayouts = v),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+return Scaffold(
+appBar: AppBar(
+title: const Text('Очистка записей', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+centerTitle: true,
+actions: [
+if (_selectedDates.isNotEmpty)
+TextButton(
+onPressed: () => setState(() => _selectedDates.clear()),
+child: const Text('Сбросить'),
+),
+],
+),
+body: Column(
+children: [
+Padding(
+padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Text(
+'1. Выберите типы записей для удаления:',
+style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey.shade400 : Colors.grey.shade700),
+),
+const SizedBox(height: 6),
+Row(
+children: [
+Expanded(
+child: FilterChip(
+label: const Text('Основные', style: TextStyle(fontSize: 12)),
+selected: _clearRegular,
+selectedColor: Colors.blue.withValues(alpha: 0.25),
+showCheckmark: true,
+onSelected: (v) => setState(() => _clearRegular = v),
+),
+),
+const SizedBox(width: 6),
+Expanded(
+child: FilterChip(
+label: const Text('Переработки', style: TextStyle(fontSize: 12)),
+selected: _clearOvertime,
+selectedColor: Colors.orange.withValues(alpha: 0.25),
+showCheckmark: true,
+onSelected: (v) => setState(() => _clearOvertime = v),
+),
+),
+const SizedBox(width: 6),
+Expanded(
+child: FilterChip(
+label: const Text('Выплаты', style: TextStyle(fontSize: 12)),
+selected: _clearPayouts,
+selectedColor: Colors.green.withValues(alpha: 0.25),
+showCheckmark: true,
+onSelected: (v) => setState(() => _clearPayouts = v),
+),
+),
+],
+),
+],
+),
+),
+const Divider(height: 8),
+Expanded(
+child: PageView.builder(
+controller: _pageController,
+allowImplicitScrolling: true,
+itemBuilder: (context, pageIndex) {
+final monthDate = _monthFromPage(pageIndex);
+return _buildMonthCalendarPage(monthDate, isDark, firstDay, orderedWeekDays);
+},
+),
+),
+],
+),
+  bottomNavigationBar: SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: FilledButton.icon(
+        onPressed: _selectedDates.isEmpty ? null : _confirmClear,
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.red,
+          padding: const EdgeInsets.symmetric(vertical: 14),
         ),
-        const Divider(height: 8),
-        Expanded(
-          child: PageView.builder(
-            controller: _pageController,
-            allowImplicitScrolling: true,
-            itemBuilder: (context, pageIndex) {
-              final monthDate = _monthFromPage(pageIndex);
-              return _buildMonthCalendarPage(monthDate, isDark, firstDay, orderedWeekDays);
-            },
-          ),
-        ),
-      ],
-    ),
-    bottomNavigationBar: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-        child: FilledButton.icon(
-          onPressed: _selectedDates.isEmpty ? null : _confirmClear,
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.red,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
-          icon: const Icon(Icons.delete_forever),
-          label: Text(
-            _selectedDates.isEmpty
-                ? 'Выберите дни в календаре'
-                : 'Удалить выбранное за ${_selectedDates.length} дн.',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-          ),
+        icon: const Icon(Icons.delete_forever),
+        label: Text(
+          _selectedDates.isEmpty
+              ? 'Выберите дни в календаре'
+              : 'Удалить выбранное за ${_selectedDates.length} дн.',
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
         ),
       ),
     ),
-  );
+  ),
+);
 }
 
 Widget _dot(Color color) {
