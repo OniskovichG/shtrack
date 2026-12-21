@@ -109,21 +109,21 @@ const nsRel = '$_ooxmlHost/officeDocument/2006/relationships';
 sheetSb.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
 sheetSb.writeln('<worksheet xmlns="$nsMain" xmlns:r="$nsRel">');
 sheetSb.writeln('<sheetViews><sheetView showGridLines="1" workbookViewId="0"/></sheetViews>');
-sheetSb.writeln('<sheetFormatPr defaultColWidth="7.2" defaultRowHeight="19" customHeight="1"/>');
+sheetSb.writeln('<sheetFormatPr baseColWidth="7" defaultColWidth="7.5" defaultRowHeight="19" customHeight="1"/>');
 
 final sortedMonths = [...config.months]..sort();
 final int maxDays = sortedMonths
-.map((m) => DateTime(config.year, m + 1, 0).day)
-.reduce((a, b) => a > b ? a : b);
+    .map((m) => DateTime(config.year, m + 1, 0).day)
+    .reduce((a, b) => a > b ? a : b);
 
 sheetSb.writeln('<cols>');
-sheetSb.writeln('<col min="1" max="1" width="24" customWidth="1" bestFit="0"/>');
+sheetSb.writeln('<col min="1" max="1" width="24" customWidth="1"/>');
 for (int c = 2; c <= maxDays + 1; c++) {
-sheetSb.writeln('<col min="$c" max="$c" width="7.2" customWidth="1" bestFit="0"/>');
+  sheetSb.writeln('<col min="$c" max="$c" width="7.5" customWidth="1"/>');
 }
 if (config.includeTotalsColumn) {
-final totalColIdx = maxDays + 2;
-sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1" bestFit="0"/>');
+  final totalColIdx = maxDays + 2;
+  sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1"/>');
 }
 sheetSb.writeln('</cols>');
 sheetSb.writeln('<sheetData>');

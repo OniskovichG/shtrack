@@ -58,34 +58,63 @@ final List<String> _shortDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб',
 
 @override
 void initState() {
-super.initState();
-_pageController = PageController(initialPage: 0);
-final s = widget.settings;
-_themeMode = s.themeMode;
-_currencyType = s.currencyType;
-_customSymbolCtrl = TextEditingController(text: s.customSymbol);
-_customNameCtrl = TextEditingController(text: s.customName);
-_firstDayOfWeek = s.firstDayOfWeek;
-_cellDisplayMode = s.cellDisplayMode;
+  super.initState();
+  _pageController = PageController(initialPage: 0);
+  final s = widget.settings;
+  _themeMode = s.themeMode;
+  _currencyType = s.currencyType;
+  _customSymbolCtrl = TextEditingController(text: s.customSymbol);
+  _customNameCtrl = TextEditingController(text: s.customName);
+  _firstDayOfWeek = s.firstDayOfWeek;
+  _cellDisplayMode = s.cellDisplayMode;
 
-_mult1Ctrl = TextEditingController(text: formatNumber(s.overtimePreset1));
-_mult2Ctrl = TextEditingController(text: formatNumber(s.overtimePreset2));
+  _mult1Ctrl = TextEditingController(text: formatNumber(s.overtimePreset1));
+  _mult2Ctrl = TextEditingController(text: formatNumber(s.overtimePreset2));
 
-_reg1Enabled = s.regularTpl1.enabled;
-_reg1HoursCtrl = TextEditingController(text: formatNumber(s.regularTpl1.hours));
-_reg1RateCtrl = TextEditingController(text: formatNumber(s.regularTpl1.rate));
+  _reg1Enabled = s.regularTpl1.enabled;
+  _reg1HoursCtrl = TextEditingController(text: formatNumber(s.regularTpl1.hours));
+  _reg1RateCtrl = TextEditingController(text: formatNumber(s.regularTpl1.rate));
 
-_reg2Enabled = s.regularTpl2.enabled;
-_reg2HoursCtrl = TextEditingController(text: formatNumber(s.regularTpl2.hours));
-_reg2RateCtrl = TextEditingController(text: formatNumber(s.regularTpl2.rate));
+  _reg2Enabled = s.regularTpl2.enabled;
+  _reg2HoursCtrl = TextEditingController(text: formatNumber(s.regularTpl2.hours));
+  _reg2RateCtrl = TextEditingController(text: formatNumber(s.regularTpl2.rate));
 
-_ov1Enabled = s.overtimeTpl1.enabled;
-_ov1HoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.hours));
-_ov1RateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.rate));
+  _ov1Enabled = s.overtimeTpl1.enabled;
+  _ov1HoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.hours));
+  _ov1RateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.rate));
 
-_ov2Enabled = s.overtimeTpl2.enabled;
-_ov2HoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl2.hours));
-_ov2RateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl2.rate));
+  _ov2Enabled = s.overtimeTpl2.enabled;
+  _ov2HoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl2.hours));
+  _ov2RateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl2.rate));
+}
+
+void _syncFromSettings() {
+  final s = widget.settings;
+  _themeMode = s.themeMode;
+  _currencyType = s.currencyType;
+  _customSymbolCtrl.text = s.customSymbol;
+  _customNameCtrl.text = s.customName;
+  _firstDayOfWeek = s.firstDayOfWeek;
+  _cellDisplayMode = s.cellDisplayMode;
+
+  _mult1Ctrl.text = formatNumber(s.overtimePreset1);
+  _mult2Ctrl.text = formatNumber(s.overtimePreset2);
+
+  _reg1Enabled = s.regularTpl1.enabled;
+  _reg1HoursCtrl.text = formatNumber(s.regularTpl1.hours);
+  _reg1RateCtrl.text = formatNumber(s.regularTpl1.rate);
+
+  _reg2Enabled = s.regularTpl2.enabled;
+  _reg2HoursCtrl.text = formatNumber(s.regularTpl2.hours);
+  _reg2RateCtrl.text = formatNumber(s.regularTpl2.rate);
+
+  _ov1Enabled = s.overtimeTpl1.enabled;
+  _ov1HoursCtrl.text = formatNumber(s.overtimeTpl1.hours);
+  _ov1RateCtrl.text = formatNumber(s.overtimeTpl1.rate);
+
+  _ov2Enabled = s.overtimeTpl2.enabled;
+  _ov2HoursCtrl.text = formatNumber(s.overtimeTpl2.hours);
+  _ov2RateCtrl.text = formatNumber(s.overtimeTpl2.rate);
 }
 
 @override
@@ -579,7 +608,14 @@ const SizedBox(height: 18),
   DataTab(
     entries: widget.entries,
     settings: widget.settings,
-    onRestoreJson: widget.onRestoreJson,
+    onRestoreJson: (rawJson) async {
+      await widget.onRestoreJson(rawJson);
+      if (mounted) {
+        setState(() {
+          _syncFromSettings();
+        });
+      }
+    },
     onSelectMonth: (month) async {
       if (widget.onSelectMonth != null) {
         await widget.onSelectMonth!(month);

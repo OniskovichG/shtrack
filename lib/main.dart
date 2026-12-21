@@ -188,8 +188,10 @@ restoredEntries.add(WorkEntry.fromJson(item));
 }
 
 setState(() {
-_entries = restoredEntries;
-_rebuildCache();
+  _entries
+    ..clear()
+    ..addAll(restoredEntries);
+  _rebuildCache();
 });
 await StorageService.saveEntries(_entries);
 }
