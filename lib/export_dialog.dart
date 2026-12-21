@@ -40,51 +40,51 @@ _selectedMonths = {_year == now.year ? now.month : 1};
 }
 
 Future<void> _runExport() async {
-if (_selectedMonths.isEmpty) {
-ScaffoldMessenger.of(context).showSnackBar(
-const SnackBar(content: Text('Выберите хотя бы один месяц')),
-);
-return;
-}
-if (_hoursMode == ExportHoursMode.none &&
-_payMode == ExportPayMode.none &&
-!_includePayouts) {
-ScaffoldMessenger.of(context).showSnackBar(
-const SnackBar(content: Text('Включите хотя бы одну строку данных')),
-);
-return;
-}
+  if (_selectedMonths.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Выберите хотя бы один месяц')),
+    );
+    return;
+  }
+  if (_hoursMode == ExportHoursMode.none &&
+      _payMode == ExportPayMode.none &&
+      !_includePayouts) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Включите хотя бы одну строку данных')),
+    );
+    return;
+  }
 
-final config = ExcelExportConfig(
-year: _year,
-months: _selectedMonths.toList(),
-hoursMode: _hoursMode,
-payMode: _payMode,
-includePayouts: _includePayouts,
-includeTotalsColumn: _includeTotals,
-);
+  final config = ExcelExportConfig(
+    year: _year,
+    months: _selectedMonths.toList(),
+    hoursMode: _hoursMode,
+    payMode: _payMode,
+    includePayouts: _includePayouts,
+    includeTotalsColumn: _includeTotals,
+  );
 
-final xml = ExportService.generateExcelXml(
-entries: widget.entries,
-settings: widget.settings,
-config: config,
-);
+  final xlsxEntries = ExportService.generateXlsxFiles(
+    entries: widget.entries,
+    settings: widget.settings,
+    config: config,
+  );
 
-final fileName = 'tabel_${_year}_${_selectedMonths.length}m.xls';
-try {
-await ExportService.shareTextFile(
-fileName: fileName,
-content: xml,
-mimeType: 'application/vnd.ms-excel',
-);
-if (mounted) Navigator.pop(context);
-} catch (e) {
-if (mounted) {
-ScaffoldMessenger.of(context).showSnackBar(
-SnackBar(content: Text('Ошибка экспорта: $e')),
-);
-}
-}
+  final fileName = 'tabel_${_year}_${_selectedMonths.length}m.xlsx';
+  try {
+    await ExportService.shareZipFile(
+      fileName: fileName,
+      entries: xlsxEntries,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    if (mounted) Navigator.pop(context);
+  } catch (e) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ошибка экспорта: $e')),
+      );
+    }
+  }
 }
 
 @override

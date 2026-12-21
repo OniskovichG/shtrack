@@ -23,8 +23,23 @@ class ExcelExportConfig {
   });
 }
 
+class _XlsxComment {
+  final String cellRef;
+  final int rowIndex; // 0-based
+  final int colIndex; // 0-based
+  final String text;
+
+  _XlsxComment({
+    required this.cellRef,
+    required this.rowIndex,
+    required this.colIndex,
+    required this.text,
+  });
+}
+
 class ExportService {
 static const MethodChannel _channel = MethodChannel('shift_tracker/files');
+static const String _ooxmlHost = 'http://schemas.' 'openxmlformats.org';
 
 static const List<String> _monthNames = [
 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -36,6 +51,12 @@ if (v == 0) return '';
 return v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 }
 
+static String _fmtDate(DateTime d) {
+final dd = d.day.toString().padLeft(2, '0');
+final mm = d.month.toString().padLeft(2, '0');
+return '$dd.$mm.${d.year}';
+}
+
 static String _escXml(String text) {
 return text
 .replaceAll('&', '&amp;')
@@ -45,169 +66,419 @@ return text
 .replaceAll("'", '&apos;');
 }
 
-static String _cellStr(String value, {String styleId = 'Default'}) {
-return '<Cell ss:StyleID="$styleId"><Data ss:Type="String">${_escXml(value)}</Data></Cell>';
+static String _colLetters(int colIndex1Based) {
+int n = colIndex1Based;
+final sb = StringBuffer();
+while (n > 0) {
+final rem = (n - 1) % 26;
+sb.writeCharCode(65 + rem);
+n = (n - 1) ~/ 26;
+}
+return sb.toString().split('').reversed.join();
 }
 
-static String _cellNum(double? value, {String styleId = 'Default'}) {
+static String _cellRef(int col1Based, int row1Based) {
+return '${_colLetters(col1Based)}$row1Based';
+}
+
+static String _inlineStrCell(String ref, String text, int styleIndex) {
+return '<c r="$ref" s="$styleIndex" t="inlineStr"><is><t>${_escXml(text)}</t></is></c>';
+}
+
+static String _numCell(String ref, double? value, int styleIndex) {
 if (value == null || value == 0) {
-return '<Cell ss:StyleID="$styleId"/>';
+return '<c r="$ref" s="$styleIndex"/>';
 }
-return '<Cell ss:StyleID="$styleId"><Data ss:Type="Number">${_fmtNum(value)}</Data></Cell>';
+final numStr = value == value.roundToDouble()
+? value.toInt().toString()
+: value.toStringAsFixed(2);
+return '<c r="$ref" s="$styleIndex" t="n"><v>$numStr</v></c>';
 }
-
-static String generateExcelXml({
+static Map<String, String> generateXlsxFiles({
 required List<WorkEntry> entries,
 required AppSettings settings,
 required ExcelExportConfig config,
 }) {
-final sb = StringBuffer();
-sb.writeln('<?xml version="1.0" encoding="UTF-8"?>');
-sb.writeln('<?mso-application progid="Excel.Sheet"?>');
-sb.writeln('<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" '
-'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">');
+final List<String> mergeCells = [];
+final List<_XlsxComment> comments = [];
+final sheetSb = StringBuffer();
 
-sb.writeln('<Styles>');
-sb.writeln('<Style ss:ID="Default" ss:Name="Normal">'
-'<Alignment ss:Horizontal="Center" ss:Vertical="Center"/>'
-'<Font ss:FontName="Arial" ss:Size="10"/>'
-'<Borders>'
-'<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'</Borders></Style>');
-sb.writeln('<Style ss:ID="MonthTitle">'
-'<Alignment ss:Horizontal="Left" ss:Vertical="Center"/>'
-'<Font ss:FontName="Arial" ss:Size="12" ss:Bold="1" ss:Color="#1F2328"/>'
-'<Interior ss:Color="#E6F0FF" ss:Pattern="Solid"/>'
-'</Style>');
-sb.writeln('<Style ss:ID="HeaderDay">'
-'<Alignment ss:Horizontal="Center" ss:Vertical="Center"/>'
-'<Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/>'
-'<Interior ss:Color="#F3F4F6" ss:Pattern="Solid"/>'
-'<Borders>'
-'<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#9CA3AF"/>'
-'<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#9CA3AF"/>'
-'</Borders></Style>');
-sb.writeln('<Style ss:ID="RowLabel">'
-'<Alignment ss:Horizontal="Left" ss:Vertical="Center"/>'
-'<Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/>'
-'<Borders>'
-'<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'</Borders></Style>');
-sb.writeln('<Style ss:ID="TotalCell">'
-'<Alignment ss:Horizontal="Center" ss:Vertical="Center"/>'
-'<Font ss:FontName="Arial" ss:Size="10" ss:Bold="1"/>'
-'<Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/>'
-'<Borders>'
-'<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D0D7DE"/>'
-'</Borders></Style>');
-sb.writeln('</Styles>');
+const nsMain = '$_ooxmlHost/spreadsheetml/2006/main';
+const nsRel = '$_ooxmlHost/officeDocument/2006/relationships';
 
-sb.writeln('<Worksheet ss:Name="Отчёт ${config.year}">');
-sb.writeln('<Table>');
-sb.writeln('<Column ss:Width="145"/>');
-for (int i = 0; i < 31; i++) {
-sb.writeln('<Column ss:Width="42"/>');
+sheetSb.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+sheetSb.writeln('<worksheet xmlns="$nsMain" xmlns:r="$nsRel">');
+sheetSb.writeln('<sheetViews><sheetView showGridLines="1" workbookViewId="0"/></sheetViews>');
+sheetSb.writeln('<sheetFormatPr defaultColWidth="7.2" defaultRowHeight="19" customHeight="1"/>');
+
+final sortedMonths = [...config.months]..sort();
+final int maxDays = sortedMonths
+.map((m) => DateTime(config.year, m + 1, 0).day)
+.reduce((a, b) => a > b ? a : b);
+
+sheetSb.writeln('<cols>');
+sheetSb.writeln('<col min="1" max="1" width="24" customWidth="1" bestFit="0"/>');
+for (int c = 2; c <= maxDays + 1; c++) {
+sheetSb.writeln('<col min="$c" max="$c" width="7.2" customWidth="1" bestFit="0"/>');
 }
 if (config.includeTotalsColumn) {
-sb.writeln('<Column ss:Width="75"/>');
+final totalColIdx = maxDays + 2;
+sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1" bestFit="0"/>');
 }
-final sortedMonths = [...config.months]..sort();
+sheetSb.writeln('</cols>');
+sheetSb.writeln('<sheetData>');
 
-for (final month in sortedMonths) {
-  final daysInMonth = DateTime(config.year, month + 1, 0).day;
-  final mergeAcross = daysInMonth + (config.includeTotalsColumn ? 1 : 0);
+int currentRow = 1;
 
-  // Строка 1: Название месяца
-  sb.writeln('<Row ss:Height="24">');
-  sb.writeln('<Cell ss:MergeAcross="$mergeAcross" ss:StyleID="MonthTitle">'
-      '<Data ss:Type="String">${_monthNames[month - 1]} ${config.year}</Data></Cell>');
-  sb.writeln('</Row>');
+for (int mIdx = 0; mIdx < sortedMonths.length; mIdx++) {
+final month = sortedMonths[mIdx];
+final isLastMonth = mIdx == sortedMonths.length - 1;
+final daysInMonth = DateTime(config.year, month + 1, 0).day;
+final totalCols = 1 + maxDays + (config.includeTotalsColumn ? 1 : 0);
 
-  // Строка 2: Числа месяца (1 .. 31)
-  sb.writeln('<Row ss:Height="20">');
-  sb.writeln(_cellStr('Показатель / Число', styleId: 'HeaderDay'));
-  for (int d = 1; d <= daysInMonth; d++) {
-    sb.writeln('<Cell ss:StyleID="HeaderDay"><Data ss:Type="Number">$d</Data></Cell>');
-  }
-  if (config.includeTotalsColumn) {
-    sb.writeln(_cellStr('Итого', styleId: 'HeaderDay'));
-  }
-  sb.writeln('</Row>');
+final isWeekendDay = List<bool>.generate(daysInMonth + 1, (d) {
+if (d == 0) return false;
+final wd = DateTime(config.year, month, d).weekday;
+return wd == DateTime.saturday || wd == DateTime.sunday;
+});
 
-  // Сбор данных по каждому дню месяца
-  final regHours = List<double>.filled(daysInMonth + 1, 0);
-  final otHours = List<double>.filled(daysInMonth + 1, 0);
-  final regPay = List<double>.filled(daysInMonth + 1, 0);
-  final otPay = List<double>.filled(daysInMonth + 1, 0);
-  final payouts = List<double>.filled(daysInMonth + 1, 0);
+sheetSb.writeln('<row r="$currentRow" ht="24" customHeight="1">');
+sheetSb.writeln(_inlineStrCell(_cellRef(1, currentRow), '${_monthNames[month - 1]} ${config.year}', 1));
+for (int c = 2; c <= totalCols; c++) {
+sheetSb.writeln('<c r="${_cellRef(c, currentRow)}" s="1"/>');
+}
+sheetSb.writeln('</row>');
+mergeCells.add('${_cellRef(1, currentRow)}:${_cellRef(totalCols, currentRow)}');
+currentRow++;
 
-  for (final e in entries) {
-    if (e.isDisabled) continue;
-    if (e.date.year == config.year && e.date.month == month) {
-      final d = e.date.day;
-      if (e.type == EntryType.regularShift) {
-        regHours[d] += e.hours;
-        regPay[d] += e.amount;
-      } else if (e.type == EntryType.overtimeShift) {
-        otHours[d] += e.hours;
-        otPay[d] += e.amount;
-      } else if (e.type == EntryType.payout) {
-        payouts[d] += e.amount;
-      }
-    }
-  }
+sheetSb.writeln('<row r="$currentRow" ht="20" customHeight="1">');
+sheetSb.writeln(_inlineStrCell(_cellRef(1, currentRow), 'Показатель / Число', 2));
+for (int d = 1; d <= maxDays; d++) {
+if (d <= daysInMonth) {
+final styleIdx = isWeekendDay[d] ? 3 : 2;
+sheetSb.writeln('<c r="${_cellRef(d + 1, currentRow)}" s="$styleIdx" t="n"><v>$d</v></c>');
+} else {
+sheetSb.writeln('<c r="${_cellRef(d + 1, currentRow)}" s="8"/>');
+}
+}
+if (config.includeTotalsColumn) {
+sheetSb.writeln(_inlineStrCell(_cellRef(maxDays + 2, currentRow), 'Итого', 2));
+}
+sheetSb.writeln('</row>');
+currentRow++;
 
-  void writeMetricRow(String label, List<double> values) {
-    sb.writeln('<Row ss:Height="19">');
-    sb.writeln(_cellStr(label, styleId: 'RowLabel'));
-    double sum = 0;
-    for (int d = 1; d <= daysInMonth; d++) {
-      sum += values[d];
-      sb.writeln(_cellNum(values[d]));
-    }
-    if (config.includeTotalsColumn) {
-      sb.writeln(_cellNum(sum, styleId: 'TotalCell'));
-    }
-    sb.writeln('</Row>');
-  }
+final regHours = List<double>.filled(daysInMonth + 1, 0);
+final otHours = List<double>.filled(daysInMonth + 1, 0);
+final regPay = List<double>.filled(daysInMonth + 1, 0);
+final otPay = List<double>.filled(daysInMonth + 1, 0);
+final payouts = List<double>.filled(daysInMonth + 1, 0);
+final dayNoteLines = List.generate(daysInMonth + 1, (_) => <String>[]);
+final List<WorkEntry> shiftedPayouts = [];
 
-  if (config.hoursMode == ExportHoursMode.combined) {
-    final totalH = List.generate(daysInMonth + 1, (i) => regHours[i] + otHours[i]);
-    writeMetricRow('Часы (всего)', totalH);
-  } else if (config.hoursMode == ExportHoursMode.split) {
-    writeMetricRow('Часы (основные)', regHours);
-    writeMetricRow('Часы (переработка)', otHours);
-  }
-
-  final curr = settings.currencySymbol;
-  if (config.payMode == ExportPayMode.combined) {
-    final totalP = List.generate(daysInMonth + 1, (i) => regPay[i] + otPay[i]);
-    writeMetricRow('Начислено ($curr)', totalP);
-  } else if (config.payMode == ExportPayMode.split) {
-    writeMetricRow('Оплата основн. ($curr)', regPay);
-    writeMetricRow('Оплата перераб. ($curr)', otPay);
-  }
-
-  if (config.includePayouts) {
-    writeMetricRow('Выплачено ($curr)', payouts);
-  }
-
-  sb.writeln('<Row ss:Height="12"/>');
+for (final e in entries) {
+if (e.isDisabled) continue;
+if (e.type == EntryType.payout) {
+final targetYear = e.accountingYear ?? e.date.year;
+final targetMonth = e.accountingMonth ?? e.date.month;
+if (targetYear == config.year && targetMonth == month) {
+if (e.date.year == config.year && e.date.month == month) {
+final d = e.date.day;
+payouts[d] += e.amount;
+if (e.note.isNotEmpty) {
+dayNoteLines[d].add('${_fmtNum(e.amount)} — ${e.note}');
+}
+} else {
+shiftedPayouts.add(e);
+}
+}
+} else if (e.date.year == config.year && e.date.month == month) {
+final d = e.date.day;
+if (e.type == EntryType.regularShift) {
+regHours[d] += e.hours;
+regPay[d] += e.amount;
+} else if (e.type == EntryType.overtimeShift) {
+otHours[d] += e.hours;
+otPay[d] += e.amount;
+}
+}
+}
+if (shiftedPayouts.isNotEmpty) {
+shiftedPayouts.sort((a, b) => b.date.compareTo(a.date));
+for (int i = 0; i < shiftedPayouts.length; i++) {
+final p = shiftedPayouts[i];
+final targetDay = (daysInMonth - i).clamp(1, daysInMonth);
+payouts[targetDay] += p.amount;
+final notePart = p.note.isNotEmpty ? ' (${p.note})' : '';
+dayNoteLines[targetDay].add(
+'Выплачено ${_fmtDate(p.date)}: ${_fmtNum(p.amount)} ${settings.currencySymbol}$notePart',
+);
+}
 }
 
-sb.writeln('</Table></Worksheet></Workbook>');
+void writeMetricRow(
+String label,
+List<double> values, {
+List<List<String>>? cellComments,
+}) {
+sheetSb.writeln('<row r="$currentRow" ht="19" customHeight="1">');
+sheetSb.writeln(_inlineStrCell(_cellRef(1, currentRow), label, 4));
+double sum = 0;
+for (int d = 1; d <= maxDays; d++) {
+final col = d + 1;
+final ref = _cellRef(col, currentRow);
+if (d <= daysInMonth) {
+sum += values[d];
+final styleIdx = isWeekendDay[d] ? 5 : 8;
+sheetSb.writeln(_numCell(ref, values[d], styleIdx));
+
+if (cellComments != null && cellComments[d].isNotEmpty) {
+comments.add(_XlsxComment(
+cellRef: ref,
+rowIndex: currentRow - 1,
+colIndex: col - 1,
+text: cellComments[d].join('\n'),
+));
+}
+} else {
+sheetSb.writeln('<c r="$ref" s="8"/>');
+}
+}
+if (config.includeTotalsColumn) {
+sheetSb.writeln(_numCell(_cellRef(maxDays + 2, currentRow), sum, 6));
+}
+sheetSb.writeln('</row>');
+currentRow++;
+}
+
+if (config.hoursMode == ExportHoursMode.combined) {
+final totalH = List.generate(daysInMonth + 1, (i) => regHours[i] + otHours[i]);
+writeMetricRow('Часы (всего)', totalH);
+} else if (config.hoursMode == ExportHoursMode.split) {
+writeMetricRow('Часы (основные)', regHours);
+writeMetricRow('Часы (переработка)', otHours);
+}
+
+final curr = settings.currencySymbol;
+if (config.payMode == ExportPayMode.combined) {
+final totalP = List.generate(daysInMonth + 1, (i) => regPay[i] + otPay[i]);
+writeMetricRow('Начислено ($curr)', totalP);
+} else if (config.payMode == ExportPayMode.split) {
+writeMetricRow('Оплата основн. ($curr)', regPay);
+writeMetricRow('Оплата перераб. ($curr)', otPay);
+}
+
+if (config.includePayouts) {
+writeMetricRow('Выплачено ($curr)', payouts, cellComments: dayNoteLines);
+}
+
+if (!isLastMonth) {
+sheetSb.writeln('<row r="$currentRow" ht="14" customHeight="1">');
+for (int c = 1; c <= totalCols; c++) {
+sheetSb.writeln('<c r="${_cellRef(c, currentRow)}" s="7"/>');
+}
+sheetSb.writeln('</row>');
+mergeCells.add('${_cellRef(1, currentRow)}:${_cellRef(totalCols, currentRow)}');
+currentRow++;
+}
+}
+
+sheetSb.writeln('</sheetData>');
+
+if (mergeCells.isNotEmpty) {
+sheetSb.writeln('<mergeCells count="${mergeCells.length}">');
+for (final m in mergeCells) {
+sheetSb.writeln('<mergeCell ref="$m"/>');
+}
+sheetSb.writeln('</mergeCells>');
+}
+
+if (comments.isNotEmpty) {
+sheetSb.writeln('<legacyDrawing r:id="rId1"/>');
+}
+
+sheetSb.writeln('</worksheet>');
+
+final files = <String, String>{
+'[Content_Types].xml': _buildContentTypesXml(hasComments: comments.isNotEmpty),
+'_rels/.rels': _buildRootRelsXml(),
+'xl/workbook.xml': _buildWorkbookXml('Отчёт ${config.year}'),
+'xl/_rels/workbook.xml.rels': _buildWorkbookRelsXml(),
+'xl/styles.xml': _buildStylesXml(),
+'xl/worksheets/sheet1.xml': sheetSb.toString(),
+};
+
+if (comments.isNotEmpty) {
+files['xl/worksheets/_rels/sheet1.xml.rels'] = _buildSheetRelsXml();
+files['xl/comments1.xml'] = _buildCommentsXml(comments);
+files['xl/drawings/vmlDrawing1.vml'] = _buildVmlDrawingXml(comments);
+}
+
+return files;
+}
+static String _buildContentTypesXml({required bool hasComments}) {
+const nsTypes = '$_ooxmlHost/package/2006/content-types';
+final extra = hasComments
+? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
+'<Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>'
+: '';
+return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+'<Types xmlns="$nsTypes">'
+'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+'<Default Extension="xml" ContentType="application/xml"/>'
+'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+'$extra'
+'</Types>';
+}
+
+static String _buildRootRelsXml() {
+const nsPkgRel = '$_ooxmlHost/package/2006/relationships';
+const relDoc = '$_ooxmlHost/officeDocument/2006/relationships/officeDocument';
+return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+'<Relationships xmlns="$nsPkgRel">'
+'<Relationship Id="rId1" Type="$relDoc" Target="xl/workbook.xml"/>'
+'</Relationships>';
+}
+
+static String _buildWorkbookXml(String sheetName) {
+const nsMain = '$_ooxmlHost/spreadsheetml/2006/main';
+const nsRel = '$_ooxmlHost/officeDocument/2006/relationships';
+return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+'<workbook xmlns="$nsMain" xmlns:r="$nsRel">'
+'<sheets><sheet name="${_escXml(sheetName)}" sheetId="1" r:id="rId1"/></sheets>'
+'</workbook>';
+}
+
+static String _buildWorkbookRelsXml() {
+const nsPkgRel = '$_ooxmlHost/package/2006/relationships';
+const relSheet = '$_ooxmlHost/officeDocument/2006/relationships/worksheet';
+const relStyles = '$_ooxmlHost/officeDocument/2006/relationships/styles';
+return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+'<Relationships xmlns="$nsPkgRel">'
+'<Relationship Id="rId1" Type="$relSheet" Target="worksheets/sheet1.xml"/>'
+'<Relationship Id="rId2" Type="$relStyles" Target="styles.xml"/>'
+'</Relationships>';
+}
+
+static String _buildSheetRelsXml() {
+const nsPkgRel = '$_ooxmlHost/package/2006/relationships';
+const relVml = '$_ooxmlHost/officeDocument/2006/relationships/vmlDrawing';
+const relComments = '$_ooxmlHost/officeDocument/2006/relationships/comments';
+return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+'<Relationships xmlns="$nsPkgRel">'
+'<Relationship Id="rId1" Type="$relVml" Target="../drawings/vmlDrawing1.vml"/>'
+'<Relationship Id="rId2" Type="$relComments" Target="../comments1.xml"/>'
+'</Relationships>';
+}
+static String _buildStylesXml() {
+const nsMain = '$_ooxmlHost/spreadsheetml/2006/main';
+const thinBorder = '<border>'
+'<left style="thin"><color auto="1"/></left>'
+'<right style="thin"><color auto="1"/></right>'
+'<top style="thin"><color auto="1"/></top>'
+'<bottom style="thin"><color auto="1"/></bottom>'
+'<diagonal/>'
+'</border>';
+
+return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+'<styleSheet xmlns="$nsMain">'
+'<fonts count="3">'
+'<font><sz val="10"/><name val="Arial"/></font>'
+'<font><b/><sz val="10"/><name val="Arial"/></font>'
+'<font><b/><sz val="12"/><color rgb="FF1F2328"/><name val="Arial"/></font>'
+'</fonts>'
+'<fills count="8">'
+'<fill><patternFill patternType="none"/></fill>'
+'<fill><patternFill patternType="gray125"/></fill>'
+'<fill><patternFill patternType="solid"><fgColor rgb="FFE6F0FF"/><bgColor indexed="64"/></patternFill></fill>'
+'<fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/><bgColor indexed="64"/></patternFill></fill>'
+'<fill><patternFill patternType="solid"><fgColor rgb="FFCBE2BD"/><bgColor indexed="64"/></patternFill></fill>'
+'<fill><patternFill patternType="solid"><fgColor rgb="FFEBF5E5"/><bgColor indexed="64"/></patternFill></fill>'
+'<fill><patternFill patternType="solid"><fgColor rgb="FFFEF9C3"/><bgColor indexed="64"/></patternFill></fill>'
+'<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>'
+'</fills>'
+'<borders count="2">'
+'<border><left/><right/><top/><bottom/><diagonal/></border>'
+'$thinBorder'
+'</borders>'
+'<cellStyleXfs count="1">'
+'<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
+'</cellStyleXfs>'
+'<cellXfs count="9">'
+// 0: системный базовый стиль (не используем для данных)
+'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+// 1: заголовок месяца (слева + рамка)
+'<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="left" vertical="center"/></xf>'
+// 2: шапка обычного дня / "Итого" (по центру + рамка)
+'<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="center" vertical="center"/></xf>'
+// 3: шапка выходного дня (зелёная + по центру + рамка)
+'<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="center" vertical="center"/></xf>'
+// 4: название строки слева (слева + рамка)
+'<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="left" vertical="center"/></xf>'
+// 5: ячейка выходного дня (бледно-зелёная + по центру + рамка)
+'<xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="center" vertical="center"/></xf>'
+// 6: колонка Итого (жёлтая + жирный + по центру + рамка)
+'<xf numFmtId="0" fontId="1" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="center" vertical="center"/></xf>'
+// 7: белая разделительная строка без рамки
+'<xf numFmtId="0" fontId="0" fillId="7" borderId="0" xfId="0" applyFill="1" applyBorder="1"/>'
+// 8: обычная ячейка данных (тонкая рамка + строго по центру)
+'<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'
+'<alignment horizontal="center" vertical="center"/></xf>'
+'</cellXfs>'
+'</styleSheet>';
+}
+
+static String _buildCommentsXml(List<_XlsxComment> comments) {
+const nsMain = '$_ooxmlHost/spreadsheetml/2006/main';
+final sb = StringBuffer();
+sb.writeln('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+sb.writeln('<comments xmlns="$nsMain">');
+sb.writeln('<authors><author>Учет смен</author></authors>');
+sb.writeln('<commentList>');
+for (final c in comments) {
+sb.writeln('<comment ref="${c.cellRef}" authorId="0">');
+sb.writeln('<text><r><rPr><sz val="9"/><name val="Arial"/></rPr>'
+'<t xml:space="preserve">${_escXml(c.text)}</t></r></text>');
+sb.writeln('</comment>');
+}
+sb.writeln('</commentList></comments>');
 return sb.toString();
+}
+static String _buildVmlDrawingXml(List<_XlsxComment> comments) {
+  final sb = StringBuffer();
+  sb.writeln('<xml xmlns:v="urn:schemas-microsoft-com:vml" '
+      'xmlns:o="urn:schemas-microsoft-com:office:office" '
+      'xmlns:x="urn:schemas-microsoft-com:office:excel">');
+  sb.writeln('<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>');
+  sb.writeln('<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" '
+      'path="m,l,21600r21600,l21600,xe">'
+      '<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>');
+
+  for (int i = 0; i < comments.length; i++) {
+    final c = comments[i];
+    final shapeId = 1025 + i;
+    sb.writeln('<v:shape id="_x0000_s$shapeId" type="#_x0000_t202" '
+        'style="position:absolute;width:140pt;height:48pt;z-index:${i + 1};visibility:hidden" '
+        'fillcolor="#ffffe1" o:insetmode="auto">');
+    sb.writeln('<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/>');
+    sb.writeln('<v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/>');
+    sb.writeln('<x:ClientData ObjectType="Note">'
+        '<x:MoveWithCells/><x:SizeWithCells/>'
+        '<x:AutoFill>False</x:AutoFill>'
+        '<x:Row>${c.rowIndex}</x:Row>'
+        '<x:Column>${c.colIndex}</x:Column>'
+        '</x:ClientData>');
+    sb.writeln('</v:shape>');
+  }
+  sb.writeln('</xml>');
+  return sb.toString();
 }
 
 static String createBackupJson({
@@ -232,6 +503,19 @@ static Future<bool> shareTextFile({
   final ok = await _channel.invokeMethod<bool>('shareFile', {
     'fileName': fileName,
     'content': content,
+    'mimeType': mimeType,
+  });
+  return ok ?? false;
+}
+
+static Future<bool> shareZipFile({
+  required String fileName,
+  required Map<String, String> entries,
+  required String mimeType,
+}) async {
+  final ok = await _channel.invokeMethod<bool>('shareZipFile', {
+    'fileName': fileName,
+    'entries': entries,
     'mimeType': mimeType,
   });
   return ok ?? false;
