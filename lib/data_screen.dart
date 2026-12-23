@@ -114,7 +114,6 @@ m.workDays.add(e.date.day);
 
 return months;
 }
-
 void _openExcelSheet() {
 showModalBottomSheet(
 context: context,
@@ -149,21 +148,24 @@ final cs = Theme.of(context).colorScheme;
 final months = _calculateYearStats();
 
 double yearRegH = 0, yearOtH = 0, yearRegPay = 0, yearOtPay = 0;
-double yearPayouts = 0;
+double yearPayouts = 0, yearExtraIncome = 0;
 int activeMonths = 0, totalDays = 0;
 double maxMonthPay = 0;
 
-final Map<String, ({String title, bool exclude, double sum})> yearSeparateGroups = {};
+final includeExtra = widget.settings.includeExtraIncomeInStats;
+
+final Map<String, ({String title, double sum})> yearSeparateSalaryGroups = {};
 for (final e in widget.entries) {
-if (e.isDisabled || e.type != EntryType.payout || !e.payoutSeparateRow) continue;
+if (e.isDisabled ||
+e.type != EntryType.payout ||
+!e.payoutSeparateRow ||
+e.payoutExcludeFromBalance) continue;
 final targetYear = e.accountingYear ?? e.date.year;
 if (targetYear != _year) continue;
 final title = _resolvePayoutCategoryName(e);
-final key = '${title}_${e.payoutExcludeFromBalance}';
-final prev = yearSeparateGroups[key];
-yearSeparateGroups[key] = (
+final prev = yearSeparateSalaryGroups[title];
+yearSeparateSalaryGroups[title] = (
 title: title,
-exclude: e.payoutExcludeFromBalance,
 sum: (prev?.sum ?? 0) + e.amount,
 );
 }
@@ -174,22 +176,28 @@ yearOtH += m.otHours;
 yearRegPay += m.regPay;
 yearOtPay += m.otPay;
 yearPayouts += m.payouts;
+yearExtraIncome += m.extraActivity;
 totalDays += m.shiftDays;
-if (m.totalPay > 0) activeMonths++;
-if (m.totalPay > maxMonthPay) maxMonthPay = m.totalPay;
+final monthEffectivePay =
+m.totalPay + (includeExtra ? m.extraActivity : 0.0);
+if (monthEffectivePay > 0) activeMonths++;
+if (monthEffectivePay > maxMonthPay) maxMonthPay = monthEffectivePay;
 }
 
-final yearTotalPay = yearRegPay + yearOtPay;
-final yearBalance = yearTotalPay - yearPayouts;
-final avgMonthPay = activeMonths > 0 ? yearTotalPay / activeMonths : 0.0;
-final avgDayPay = totalDays > 0 ? yearTotalPay / totalDays : 0.0;
+final yearShiftPay = yearRegPay + yearOtPay;
+final yearDisplayedTotal =
+yearShiftPay + (includeExtra ? yearExtraIncome : 0.0);
+final yearBalance = yearShiftPay - yearPayouts;
+final avgMonthPay =
+activeMonths > 0 ? yearDisplayedTotal / activeMonths : 0.0;
+final avgDayPay = totalDays > 0 ? yearDisplayedTotal / totalDays : 0.0;
 
 final List<Widget> extraYearCatRows = [];
-for (final grp in yearSeparateGroups.values) {
+for (final grp in yearSeparateSalaryGroups.values) {
 if (grp.sum <= 0) continue;
-final prefix = grp.exclude ? '' : 'в т.ч. ';
 extraYearCatRows.add(const SizedBox(height: 6));
-extraYearCatRows.add(_statRow('$prefix${grp.title}', _fmtMoney(grp.sum), Colors.green));
+extraYearCatRows.add(
+_statRow('в т.ч. ${grp.title}', _fmtMoney(grp.sum), Colors.green));
 }
 
 return ListView(
@@ -232,7 +240,6 @@ style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
 ),
 ],
 ),
-
 const SizedBox(height: 14),
 Row(
 mainAxisAlignment: MainAxisAlignment.center,
@@ -272,16 +279,20 @@ _statRow('Основные (${_fmtHours(yearRegH)})', _fmtMoney(yearRegPay), Col
 const SizedBox(height: 6),
 _statRow('Переработки (${_fmtHours(yearOtH)})', _fmtMoney(yearOtPay), Colors.orange),
 const Divider(height: 20),
-_statRow('Итого за год (${_fmtHours(yearRegH + yearOtH)})', _fmtMoney(yearTotalPay), cs.onSurface, bold: true),
+_statRow('Итого за год (${_fmtHours(yearRegH + yearOtH)})', _fmtMoney(yearDisplayedTotal), cs.onSurface, bold: true),
 const SizedBox(height: 6),
-_statRow('Выплачено', _fmtMoney(yearPayouts), Colors.green),
+_statRow('Выплачено ЗП', _fmtMoney(yearPayouts), Colors.green),
 ...extraYearCatRows,
 const SizedBox(height: 6),
 _statRow('Остаток за год', _fmtMoney(yearBalance), yearBalance >= 0 ? cs.primary : cs.error, bold: true),
 const Divider(height: 20),
 _statRow('Рабочих дней', '$totalDays дн.', cs.onSurfaceVariant),
 const SizedBox(height: 6),
+_statRow('Средний доход в месяц', _fmtMoney(avgMonthPay), cs.onSurfaceVariant),
+const SizedBox(height: 6),
 _statRow('Средний доход в день', _fmtMoney(avgDayPay), cs.onSurfaceVariant),
+const Divider(height: 20),
+_extraIncomeRow(yearExtraIncome, includeExtra, cs),
 ],
 ),
 ),
@@ -291,30 +302,40 @@ builder: (context) {
 const double maxBarArea = 92.0;
 const double bottomLabelsHeight = 20.0;
 
+double effectivePayFor(_MonthStats m) =>
+m.totalPay + (includeExtra ? m.extraActivity : 0.0);
+
 double barHeightFor(_MonthStats m) {
-if (maxMonthPay <= 0 || m.totalPay <= 0) return 0.0;
+if (maxMonthPay <= 0 || effectivePayFor(m) <= 0) return 0.0;
 final regH = m.regPay > 0
 ? (maxBarArea * (m.regPay / maxMonthPay)).clamp(3.0, maxBarArea)
 : 0.0;
 final otH = m.otPay > 0
 ? (maxBarArea * (m.otPay / maxMonthPay)).clamp(3.0, maxBarArea)
 : 0.0;
-return (regH + otH).clamp(0.0, maxBarArea);
+final exH = (includeExtra && m.extraActivity > 0)
+? (maxBarArea * (m.extraActivity / maxMonthPay)).clamp(3.0, maxBarArea)
+: 0.0;
+return (regH + otH + exH).clamp(0.0, maxBarArea);
 }
 
-final activeList = months.where((m) => m.totalPay > 0).toList();
+final activeList =
+months.where((m) => effectivePayFor(m) > 0).toList();
 _MonthStats? maxMonth;
 _MonthStats? secondMonth;
 
 if (activeList.isNotEmpty) {
-activeList.sort((a, b) => b.totalPay.compareTo(a.totalPay));
+activeList.sort(
+(a, b) => effectivePayFor(b).compareTo(effectivePayFor(a)));
 maxMonth = activeList.first;
 
 if (activeList.length > 1) {
 _MonthStats bestAvg = activeList[1];
-double bestDiff = (bestAvg.totalPay - avgMonthPay).abs();
+double bestDiff =
+(effectivePayFor(bestAvg) - avgMonthPay).abs();
 for (final candidate in activeList.skip(1)) {
-final diff = (candidate.totalPay - avgMonthPay).abs();
+final diff =
+(effectivePayFor(candidate) - avgMonthPay).abs();
 if (diff < bestDiff) {
 bestDiff = diff;
 bestAvg = candidate;
@@ -338,7 +359,6 @@ final maxLineBottom =
 maxMonth != null ? bottomLabelsHeight + barHeightFor(maxMonth) : 0.0;
 final secondLineBottom =
 secondMonth != null ? bottomLabelsHeight + barHeightFor(secondMonth) : 0.0;
-
 return Container(
 padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
 decoration: BoxDecoration(
@@ -364,7 +384,8 @@ bottom: maxLineBottom,
 left: 0,
 right: 0,
 child: _chartGuideLine(
-label: 'макс. ${_fmtMoney(maxMonth.totalPay)}',
+label:
+'макс. ${_fmtMoney(effectivePayFor(maxMonth))}',
 color: cs.onSurfaceVariant.withValues(alpha: 0.35),
 textColor: cs.onSurfaceVariant.withValues(alpha: 0.8),
 ),
@@ -376,7 +397,7 @@ bottom: secondLineBottom,
 left: 0,
 right: 0,
 child: _chartGuideLine(
-label: _fmtMoney(secondMonth.totalPay),
+label: _fmtMoney(effectivePayFor(secondMonth)),
 color: cs.primary.withValues(alpha: 0.4),
 textColor: cs.primary.withValues(alpha: 0.85),
 ),
@@ -391,16 +412,41 @@ final regH = m.regPay > 0
 final otH = m.otPay > 0
 ? (maxBarArea * (m.otPay / maxMonthPay)).clamp(3.0, maxBarArea)
 : 0.0;
+final exH = (includeExtra && m.extraActivity > 0)
+? (maxBarArea * (m.extraActivity / maxMonthPay)).clamp(3.0, maxBarArea)
+: 0.0;
+final hasBottom = regH > 0 || otH > 0;
 return Expanded(
 child: Column(
 mainAxisAlignment: MainAxisAlignment.end,
 children: [
+if (exH > 0)
+Container(
+width: 14,
+height: exH,
+decoration: BoxDecoration(
+color: Colors.green,
+borderRadius: BorderRadius.vertical(
+top: const Radius.circular(4),
+bottom: hasBottom
+? Radius.zero
+: const Radius.circular(4),
+),
+),
+),
 Container(
 width: 14,
 height: otH,
-decoration: const BoxDecoration(
+decoration: BoxDecoration(
 color: Colors.orange,
-borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+borderRadius: BorderRadius.vertical(
+top: exH == 0
+? const Radius.circular(4)
+: Radius.zero,
+bottom: regH == 0
+? const Radius.circular(4)
+: Radius.zero,
+),
 ),
 ),
 Container(
@@ -409,7 +455,9 @@ height: regH,
 decoration: BoxDecoration(
 color: Colors.blue,
 borderRadius: BorderRadius.vertical(
-top: otH == 0 ? const Radius.circular(4) : Radius.zero,
+top: (otH == 0 && exH == 0)
+? const Radius.circular(4)
+: Radius.zero,
 bottom: const Radius.circular(4),
 ),
 ),
@@ -434,107 +482,138 @@ child: Text(_shortMonths[i], style: const TextStyle(fontSize: 11)),
 ),
 const SizedBox(height: 16),
 
-  ...months.map((m) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: widget.onSelectMonth == null
-            ? null
-            : () async {
-          await widget.onSelectMonth!(DateTime(_year, m.month, 1));
-          if (mounted) setState(() {});
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          decoration: BoxDecoration(
-            color: m.hasActivity
-                ? cs.surfaceContainerLow
-                : cs.surfaceContainerLow.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _monthNames[m.month - 1],
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: m.hasActivity ? cs.onSurface : cs.onSurfaceVariant,
-                      ),
-                    ),
-                    if (m.hasActivity)
-                      Text(
-                        m.shiftDays > 0
-                            ? '${_fmtHours(m.totalHours)}  •  ${m.shiftDays} дн.  •  ${_fmtMoney(m.totalPay / m.shiftDays)}/дн.'
-                            : '${_fmtHours(m.totalHours)}  •  ${m.shiftDays} дн.',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-                      ),
-                  ],
+...months.map((m) {
+return Padding(
+padding: const EdgeInsets.only(bottom: 8),
+child: InkWell(
+borderRadius: BorderRadius.circular(20),
+onTap: widget.onSelectMonth == null
+? null
+: () async {
+await widget.onSelectMonth!(DateTime(_year, m.month, 1));
+if (mounted) setState(() {});
+},
+child: Container(
+padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+decoration: BoxDecoration(
+color: m.hasActivity
+? cs.surfaceContainerLow
+: cs.surfaceContainerLow.withValues(alpha: 0.45),
+borderRadius: BorderRadius.circular(20),
+border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
+),
+child: Row(
+children: [
+  Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              _monthNames[m.month - 1],
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: m.hasActivity ? cs.onSurface : cs.onSurfaceVariant,
+              ),
+            ),
+            if (m.hasActivity && m.totalHours > 0) ...[
+              Text(
+                '  •  ${_fmtHours(m.totalHours)}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: cs.onSurfaceVariant,
                 ),
               ),
-              if (m.totalPay > 0)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      _fmtMoney(m.totalPay),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: cs.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _fmtMoney(m.regPay),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.blue,
-                          ),
-                        ),
-                        if (m.otPay > 0) ...[
-                          Text(
-                            '  •  ',
-                            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-                          ),
-                          Text(
-                            _fmtMoney(m.otPay),
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.orange,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                )
-              else
-                Text(
-                  '—',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
             ],
-          ),
+          ],
         ),
-      ),
-    );
-  }),
+        if (m.hasActivity)
+          Text(
+            m.shiftDays > 0
+                ? '${m.shiftDays} дн.  •  ${_fmtMoney(m.totalPay / m.shiftDays)}/дн.'
+                : '${m.shiftDays} дн.',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+          ),
+      ],
+    ),
+  ),
+if (m.totalPay > 0 || (includeExtra && m.extraActivity > 0))
+Column(
+crossAxisAlignment: CrossAxisAlignment.end,
+children: [
+Text(
+_fmtMoney(m.totalPay +
+(includeExtra ? m.extraActivity : 0.0)),
+style: TextStyle(
+fontSize: 15,
+fontWeight: FontWeight.bold,
+color: cs.onSurface,
+),
+),
+const SizedBox(height: 2),
+Row(
+mainAxisSize: MainAxisSize.min,
+children: [
+if (m.regPay > 0 || m.totalPay > 0)
+Text(
+_fmtMoney(m.regPay),
+style: const TextStyle(
+fontSize: 11.5,
+fontWeight: FontWeight.w500,
+color: Colors.blue,
+),
+),
+if (m.otPay > 0) ...[
+Text(
+'  •  ',
+style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+),
+Text(
+_fmtMoney(m.otPay),
+style: const TextStyle(
+fontSize: 11.5,
+fontWeight: FontWeight.w500,
+color: Colors.orange,
+),
+),
+],
+if (includeExtra && m.extraActivity > 0) ...[
+if (m.totalPay > 0)
+Text(
+'  •  ',
+style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+),
+Text(
+_fmtMoney(m.extraActivity),
+style: const TextStyle(
+fontSize: 11.5,
+fontWeight: FontWeight.w500,
+color: Colors.green,
+),
+),
+],
+],
+),
+],
+)
+else
+Text(
+'—',
+style: TextStyle(
+fontWeight: FontWeight.bold,
+color: cs.onSurfaceVariant,
+),
+),
+],
+),
+),
+),
+);
+}),
+
   const SizedBox(height: 16),
   OutlinedButton.icon(
     onPressed: widget.onOpenClearDates,
@@ -606,5 +685,60 @@ Widget _statRow(String label, String value, Color valueColor, {bool bold = false
     ],
   );
 }
-}
 
+Widget _extraIncomeRow(double amount, bool active, ColorScheme cs) {
+  return Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      GestureDetector(
+        onTap: () {
+          setState(() {
+            widget.settings.includeExtraIncomeInStats = !active;
+          });
+          StorageService.saveSettings(widget.settings);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: active
+                ? Colors.green.withValues(alpha: 0.16)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: active ? Colors.green : cs.outlineVariant,
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                active ? Icons.check_circle : Icons.add_circle_outline,
+                size: 15,
+                color: active ? Colors.green : cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                'Доп. доход',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                  color: active ? Colors.green : cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      Text(
+        _fmtMoney(amount),
+        style: TextStyle(
+          color: active ? Colors.green : cs.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ],
+  );
+}
+}

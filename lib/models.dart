@@ -7,23 +7,22 @@ enum EntryType { regularShift, overtimeShift, payout }
 enum CellDisplayMode { hoursAndAmount, amountOnly, hoursOnly, dotsOnly }
 
 class PayoutCategoryConfig {
+  String id;
   bool enabled;
   String name;
   bool showSeparateRow;
   bool excludeFromBalance;
 
   PayoutCategoryConfig({
+    required this.id,
     required this.enabled,
     required this.name,
     this.showSeparateRow = false,
     this.excludeFromBalance = false,
   });
 
-  bool get effectiveShowSeparate => enabled && showSeparateRow;
-  bool get effectiveExcludeFromBalance =>
-      enabled && showSeparateRow && excludeFromBalance;
-
   Map<String, dynamic> toJson() => {
+    'id': id,
     'enabled': enabled,
     'name': name,
     'showSeparateRow': showSeparateRow,
@@ -31,20 +30,22 @@ class PayoutCategoryConfig {
   };
 
   factory PayoutCategoryConfig.fromJson(
-      Map<String, dynamic> json,
-      PayoutCategoryConfig fallback,
-      ) {
-    bool sep = json['showSeparateRow'] as bool? ?? fallback.showSeparateRow;
-    bool excl =
-        json['excludeFromBalance'] as bool? ?? fallback.excludeFromBalance;
+      Map<String, dynamic> json, {
+        String defaultId = 'cat1',
+        bool defaultEnabled = false,
+        String defaultName = 'Наличные',
+      }) {
+    bool sep = json['showSeparateRow'] as bool? ?? false;
+    bool excl = json['excludeFromBalance'] as bool? ?? false;
     if (json['showSeparateRow'] == null && json['mode'] is int) {
       final m = json['mode'] as int;
       sep = m != 0;
       excl = m == 2;
     }
     return PayoutCategoryConfig(
-      enabled: json['enabled'] as bool? ?? fallback.enabled,
-      name: json['name'] as String? ?? fallback.name,
+      id: json['id'] as String? ?? defaultId,
+      enabled: json['enabled'] as bool? ?? defaultEnabled,
+      name: json['name'] as String? ?? defaultName,
       showSeparateRow: sep,
       excludeFromBalance: excl,
     );
@@ -214,8 +215,8 @@ class AppSettings {
   ShiftTemplate overtimeTpl1;
   ShiftTemplate overtimeTpl2;
 
-  PayoutCategoryConfig payoutCat1;
-  PayoutCategoryConfig payoutCat2;
+  List<PayoutCategoryConfig> payoutCategories;
+  bool includeExtraIncomeInStats;
 
   AppSettings({
     this.themeMode = ThemeMode.system,
@@ -231,12 +232,12 @@ class AppSettings {
     this.lastOvertimeMultiplier = 1.5,
     this.overtimePreset1 = 1.5,
     this.overtimePreset2 = 2.0,
+    this.includeExtraIncomeInStats = false,
     ShiftTemplate? regularTpl1,
     ShiftTemplate? regularTpl2,
     ShiftTemplate? overtimeTpl1,
     ShiftTemplate? overtimeTpl2,
-    PayoutCategoryConfig? payoutCat1,
-    PayoutCategoryConfig? payoutCat2,
+    List<PayoutCategoryConfig>? payoutCategories,
   })  : regularTpl1 =
       regularTpl1 ?? ShiftTemplate(enabled: true, hours: 8, rate: 500),
         regularTpl2 =
@@ -245,24 +246,25 @@ class AppSettings {
             overtimeTpl1 ?? ShiftTemplate(enabled: true, hours: 2, rate: 750),
         overtimeTpl2 =
             overtimeTpl2 ?? ShiftTemplate(enabled: true, hours: 4, rate: 1000),
-        payoutCat1 = payoutCat1 ??
-            PayoutCategoryConfig(
-              enabled: false,
-              name: 'Наличные',
-              showSeparateRow: false,
-              excludeFromBalance: false,
-            ),
-        payoutCat2 = payoutCat2 ??
-            PayoutCategoryConfig(
-              enabled: false,
-              name: 'Премия',
-              showSeparateRow: true,
-              excludeFromBalance: false,
-            );
+        payoutCategories = payoutCategories ??
+            [
+              PayoutCategoryConfig(
+                id: 'cat1',
+                enabled: false,
+                name: 'Наличные',
+              ),
+              PayoutCategoryConfig(
+                id: 'cat2',
+                enabled: false,
+                name: 'Премия',
+              ),
+            ];
 
   PayoutCategoryConfig? getPayoutCategory(String? id) {
-    if (id == 'cat1') return payoutCat1;
-    if (id == 'cat2') return payoutCat2;
+    if (id == null) return null;
+    for (final c in payoutCategories) {
+      if (c.id == id) return c;
+    }
     return null;
   }
 
@@ -308,9 +310,10 @@ class AppSettings {
     'regularTpl2': regularTpl2.toJson(),
     'overtimeTpl1': overtimeTpl1.toJson(),
     'overtimeTpl2': overtimeTpl2.toJson(),
-    'payoutCat1': payoutCat1.toJson(),
-    'payoutCat2': payoutCat2.toJson(),
+    'payoutCategories': payoutCategories.map((c) => c.toJson()).toList(),
+    'includeExtraIncomeInStats': includeExtraIncomeInStats,
   };
+
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
     themeMode: ThemeMode.values[json['themeMode'] as int? ?? 0],
@@ -334,6 +337,8 @@ class AppSettings {
     (json['overtimePreset1'] as num?)?.toDouble() ?? 1.5,
     overtimePreset2:
     (json['overtimePreset2'] as num?)?.toDouble() ?? 2.0,
+    includeExtraIncomeInStats:
+    json['includeExtraIncomeInStats'] as bool? ?? false,
     regularTpl1: json['regularTpl1'] != null
         ? ShiftTemplate.fromJson(json['regularTpl1'],
         ShiftTemplate(enabled: true, hours: 8, rate: 500))
@@ -350,29 +355,45 @@ class AppSettings {
         ? ShiftTemplate.fromJson(json['overtimeTpl2'],
         ShiftTemplate(enabled: true, hours: 4, rate: 1000))
         : null,
-    payoutCat1: json['payoutCat1'] != null
-        ? PayoutCategoryConfig.fromJson(
-      json['payoutCat1'],
-      PayoutCategoryConfig(
-        enabled: false,
-        name: 'Наличные',
-        showSeparateRow: false,
-        excludeFromBalance: false,
-      ),
-    )
-        : null,
-    payoutCat2: json['payoutCat2'] != null
-        ? PayoutCategoryConfig.fromJson(
-      json['payoutCat2'],
-      PayoutCategoryConfig(
-        enabled: false,
-        name: 'Премия',
-        showSeparateRow: true,
-        excludeFromBalance: false,
-      ),
-    )
-        : null,
+    payoutCategories: _parseCategories(json),
   );
+
+  static List<PayoutCategoryConfig>? _parseCategories(Map<String, dynamic> json) {
+    if (json['payoutCategories'] is List) {
+      final list = <PayoutCategoryConfig>[];
+      int idx = 1;
+      for (final item in (json['payoutCategories'] as List)) {
+        if (item is Map<String, dynamic>) {
+          list.add(PayoutCategoryConfig.fromJson(
+            item,
+            defaultId: 'cat$idx',
+            defaultName: 'Категория $idx',
+          ));
+          idx++;
+        }
+      }
+      return list;
+    }
+    if (json['payoutCat1'] != null || json['payoutCat2'] != null) {
+      return [
+        json['payoutCat1'] is Map<String, dynamic>
+            ? PayoutCategoryConfig.fromJson(
+          json['payoutCat1'] as Map<String, dynamic>,
+          defaultId: 'cat1',
+          defaultName: 'Наличные',
+        )
+            : PayoutCategoryConfig(id: 'cat1', enabled: false, name: 'Наличные'),
+        json['payoutCat2'] is Map<String, dynamic>
+            ? PayoutCategoryConfig.fromJson(
+          json['payoutCat2'] as Map<String, dynamic>,
+          defaultId: 'cat2',
+          defaultName: 'Премия',
+        )
+            : PayoutCategoryConfig(id: 'cat2', enabled: false, name: 'Премия'),
+      ];
+    }
+    return null;
+  }
 }
 
 class StorageService {

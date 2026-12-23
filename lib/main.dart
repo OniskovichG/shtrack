@@ -176,10 +176,10 @@ widget.settings
 ..overtimePreset2 = loaded.overtimePreset2
 ..regularTpl1 = loaded.regularTpl1
 ..regularTpl2 = loaded.regularTpl2
-..overtimeTpl1 = loaded.overtimeTpl1
-..overtimeTpl2 = loaded.overtimeTpl2
-..payoutCat1 = loaded.payoutCat1
-..payoutCat2 = loaded.payoutCat2;
+  ..overtimeTpl1 = loaded.overtimeTpl1
+  ..overtimeTpl2 = loaded.overtimeTpl2
+  ..payoutCategories = loaded.payoutCategories
+  ..includeExtraIncomeInStats = loaded.includeExtraIncomeInStats;
 widget.onSettingsChanged();
 }
 

@@ -25,6 +25,8 @@ late Set<DateTime> _selectedDates;
 late DateTime _lastTappedDate;
 late EntryType _selectedType;
 String? _selectedPayoutCategoryId;
+bool _payoutSeparateRow = false;
+bool _payoutExcludeFromBalance = false;
 
 late int _accountingYear;
 late int _accountingMonth;
@@ -58,7 +60,11 @@ _pickerMonth = DateTime(start.year, start.month);
 _selectedDates = {start};
 _lastTappedDate = start;
 _selectedType = e?.type ?? EntryType.regularShift;
-_selectedPayoutCategoryId = e?.type == EntryType.payout ? e?.payoutCategoryId : null;
+if (e != null && e.type == EntryType.payout) {
+_selectedPayoutCategoryId = e.payoutCategoryId;
+_payoutSeparateRow = e.payoutSeparateRow;
+_payoutExcludeFromBalance = e.payoutSeparateRow && e.payoutExcludeFromBalance;
+}
 
 if (e != null && e.type == EntryType.payout && e.accountingYear != null && e.accountingMonth != null) {
 _accountingYear = e.accountingYear!;
@@ -228,8 +234,6 @@ existing.type == EntryType.payout &&
 existing.payoutCategoryId == _selectedPayoutCategoryId &&
 existing.payoutCategoryName != null) {
 catName = existing.payoutCategoryName;
-catSeparate = existing.payoutSeparateRow;
-catExclude = existing.payoutExcludeFromBalance;
 } else {
 final cfg = widget.settings.getPayoutCategory(_selectedPayoutCategoryId);
 if (cfg != null) {
@@ -237,10 +241,12 @@ final trimmed = cfg.name.trim();
 catName = trimmed.isNotEmpty
 ? trimmed
 : (_selectedPayoutCategoryId == 'cat1' ? 'Наличные' : 'Премия');
-catSeparate = cfg.effectiveShowSeparate;
-catExclude = cfg.effectiveExcludeFromBalance;
+} else {
+catName = _selectedPayoutCategoryId == 'cat1' ? 'Наличные' : 'Премия';
 }
 }
+catSeparate = _payoutSeparateRow;
+catExclude = _payoutSeparateRow && _payoutExcludeFromBalance;
 }
 
 created.add(WorkEntry(
@@ -488,7 +494,6 @@ color: isSelected
 );
 }
 
-
 Widget _buildShiftInputsRow(String sym, bool isOvertime, bool isDark) {
 final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
 
@@ -643,7 +648,6 @@ style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
 );
 }
 
-
 String _capitalizeFirst(String s) {
 final t = s.trim();
 if (t.isEmpty) return t;
@@ -724,74 +728,94 @@ Row(children: buttons),
 );
 }
 
+Widget _buildCapsuleChip({
+  required String label,
+  required bool active,
+  required bool isDark,
+  required VoidCallback onTap,
+  bool iconRight = false,
+}) {
+  final inactiveBorder = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+  final inactiveText = isDark ? Colors.grey.shade300 : Colors.grey.shade800;
+
+  final iconWidget = Icon(
+    active ? Icons.check_circle : Icons.add_circle_outline,
+    size: 15,
+    color: active ? Colors.green : inactiveText,
+  );
+
+  final textWidget = Text(
+    label,
+    maxLines: 1,
+    softWrap: false,
+    style: TextStyle(
+      fontSize: 13,
+      fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+      color: active
+          ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
+          : inactiveText,
+    ),
+  );
+
+  return GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        color: active
+            ? Colors.green.withValues(alpha: isDark ? 0.24 : 0.16)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: active ? Colors.green : inactiveBorder,
+          width: active ? 1.4 : 1.0,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: iconRight
+            ? [textWidget, const SizedBox(width: 5), iconWidget]
+            : [iconWidget, const SizedBox(width: 5), textWidget],
+      ),
+    ),
+  );
+}
+
 Widget _buildPayoutCategoriesRow(bool isDark) {
-final cat1 = widget.settings.payoutCat1;
-final cat2 = widget.settings.payoutCat2;
 final existing = widget.existingEntry;
-final showCat1 = cat1.enabled || _selectedPayoutCategoryId == 'cat1';
-final showCat2 = cat2.enabled || _selectedPayoutCategoryId == 'cat2';
+final List<({String id, String label})> items = [];
 
-if (!showCat1 && !showCat2) return const SizedBox.shrink();
-
-Widget buildCatButton(String id, PayoutCategoryConfig cfg, String fallbackName) {
-final isSelected = _selectedPayoutCategoryId == id;
+for (final c in widget.settings.payoutCategories) {
+final isSelected = _selectedPayoutCategoryId == c.id;
+if (!c.enabled && !isSelected) continue;
 String rawLabel;
-if (existing != null &&
+if (isSelected &&
+existing != null &&
 existing.type == EntryType.payout &&
-existing.payoutCategoryId == id &&
+existing.payoutCategoryId == c.id &&
 existing.payoutCategoryName != null &&
 existing.payoutCategoryName!.trim().isNotEmpty) {
 rawLabel = existing.payoutCategoryName!.trim();
 } else {
-rawLabel = cfg.name.trim().isNotEmpty ? cfg.name.trim() : fallbackName;
+rawLabel = c.name.trim().isNotEmpty ? c.name.trim() : 'Категория';
 }
-final label = _capitalizeFirst(rawLabel);
-
-return Expanded(
-child: OutlinedButton(
-onPressed: () {
-setState(() {
-_selectedPayoutCategoryId = isSelected ? null : id;
-});
-},
-style: OutlinedButton.styleFrom(
-backgroundColor: isSelected
-? Colors.green.withValues(alpha: isDark ? 0.30 : 0.18)
-: Colors.transparent,
-foregroundColor: isDark ? Colors.white : Colors.green.shade900,
-side: BorderSide(
-color: isSelected
-? Colors.green
-: Colors.green.withValues(alpha: 0.6),
-width: isSelected ? 1.8 : 1.0,
-),
-padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-visualDensity: VisualDensity.compact,
-),
-child: Text(
-label,
-maxLines: 1,
-softWrap: false,
-overflow: TextOverflow.ellipsis,
-style: TextStyle(
-fontSize: 13,
-fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-),
-),
-),
-);
+items.add((id: c.id, label: _capitalizeFirst(rawLabel)));
 }
 
-final List<Widget> buttons = [];
-if (showCat1) {
-buttons.add(buildCatButton('cat1', cat1, 'Наличные'));
+if (_selectedPayoutCategoryId != null &&
+!items.any((it) => it.id == _selectedPayoutCategoryId)) {
+final savedName = existing?.payoutCategoryName?.trim();
+final fallback = (savedName != null && savedName.isNotEmpty)
+? savedName
+: (_selectedPayoutCategoryId == 'cat1' ? 'Наличные' : 'Премия');
+items.add((
+id: _selectedPayoutCategoryId!,
+label: _capitalizeFirst(fallback),
+));
 }
-if (showCat1 && showCat2) {
-buttons.add(const SizedBox(width: 8));
-}
-if (showCat2) {
-buttons.add(buildCatButton('cat2', cat2, 'Премия'));
-}
+
+if (items.isEmpty) return const SizedBox.shrink();
 
 return Padding(
 padding: const EdgeInsets.only(top: 8),
@@ -799,7 +823,7 @@ child: Column(
 crossAxisAlignment: CrossAxisAlignment.start,
 children: [
 Padding(
-padding: const EdgeInsets.only(left: 6, bottom: 4),
+padding: const EdgeInsets.only(left: 6, bottom: 5),
 child: Text(
 'Категория выплаты',
 style: TextStyle(
@@ -809,12 +833,72 @@ color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
 ),
 ),
 ),
-Row(children: buttons),
+Wrap(
+spacing: 8,
+runSpacing: 6,
+children: items.map((it) {
+final isSelected = _selectedPayoutCategoryId == it.id;
+return _buildCapsuleChip(
+label: it.label,
+active: isSelected,
+isDark: isDark,
+onTap: () {
+setState(() {
+if (isSelected) {
+_selectedPayoutCategoryId = null;
+_payoutSeparateRow = false;
+_payoutExcludeFromBalance = false;
+} else {
+_selectedPayoutCategoryId = it.id;
+}
+});
+},
+);
+}).toList(),
+),
+  if (_selectedPayoutCategoryId != null) ...[
+    const SizedBox(height: 8),
+    Align(
+      alignment: Alignment.centerRight,
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          _buildCapsuleChip(
+            label: 'Выводить отдельной строкой',
+            active: _payoutSeparateRow,
+            isDark: isDark,
+            iconRight: true,
+            onTap: () {
+              setState(() {
+                _payoutSeparateRow = !_payoutSeparateRow;
+                if (!_payoutSeparateRow) {
+                  _payoutExcludeFromBalance = false;
+                }
+              });
+            },
+          ),
+          if (_payoutSeparateRow)
+            _buildCapsuleChip(
+              label: 'Не учитывать в балансе',
+              active: _payoutExcludeFromBalance,
+              isDark: isDark,
+              iconRight: true,
+              onTap: () {
+                setState(() {
+                  _payoutExcludeFromBalance = !_payoutExcludeFromBalance;
+                });
+              },
+            ),
+        ],
+      ),
+    ),
+  ],
 ],
 ),
 );
 }
-
 
 Widget _buildNoteField(Color borderColor, bool isPayout) {
 return ConstrainedBox(
@@ -913,7 +997,6 @@ _buildTypeTab(EntryType.payout, 'Выплата', isDark),
 ),
 ),
 ),
-
 
   Expanded(
     child: SingleChildScrollView(

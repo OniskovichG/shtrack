@@ -26,60 +26,52 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen>
     with SingleTickerProviderStateMixin {
-  late ThemeMode _themeMode;
-  late String _currencyType;
-  late TextEditingController _customSymbolCtrl;
-  late TextEditingController _customNameCtrl;
-  late int _firstDayOfWeek;
-  late CellDisplayMode _cellDisplayMode;
+late ThemeMode _themeMode;
+late String _currencyType;
+late TextEditingController _customSymbolCtrl;
+late TextEditingController _customNameCtrl;
+late int _firstDayOfWeek;
+late CellDisplayMode _cellDisplayMode;
 
-  late TextEditingController _mult1Ctrl;
-  late TextEditingController _mult2Ctrl;
+late TextEditingController _mult1Ctrl;
+late TextEditingController _mult2Ctrl;
 
-  late bool _regEnabled;
-  late TextEditingController _regHoursCtrl;
-  late TextEditingController _regRateCtrl;
+late bool _regEnabled;
+late TextEditingController _regHoursCtrl;
+late TextEditingController _regRateCtrl;
 
-  late bool _ovEnabled;
-  late TextEditingController _ovHoursCtrl;
-  late TextEditingController _ovRateCtrl;
+late bool _ovEnabled;
+late TextEditingController _ovHoursCtrl;
+late TextEditingController _ovRateCtrl;
 
-  late bool _cat1Enabled;
-  late TextEditingController _cat1NameCtrl;
-  late bool _cat1Separate;
-  late bool _cat1Exclude;
+final List<({String id, bool enabled, TextEditingController ctrl})> _catItems = [];
 
-  late bool _cat2Enabled;
-  late TextEditingController _cat2NameCtrl;
-  late bool _cat2Separate;
-  late bool _cat2Exclude;
-
-  bool _advancedExpanded = false;
-  late final AnimationController _advancedCtrl;
-  late final Animation<double> _advancedCurve;
-  bool _popped = false;
-  late final PageController _pageController;
-  late final ScrollController _settingsScrollController;
-  final GlobalKey _advancedBlockKey = GlobalKey();
+bool _advancedExpanded = false;
+late final AnimationController _advancedCtrl;
+late final Animation<double> _advancedCurve;
+bool _popped = false;
+late final PageController _pageController;
+late final ScrollController _settingsScrollController;
+final GlobalKey _advancedBlockKey = GlobalKey();
 
 final List<String> _shortDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
-  @override
-  void initState() {
-    super.initState();
-    _pageController = PageController(initialPage: 0);
-    _settingsScrollController = ScrollController();
-    _advancedCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 360),
-    );
-    _advancedCurve = CurvedAnimation(
-      parent: _advancedCtrl,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-    _advancedCtrl.addListener(_onAdvancedTick);
-    final s = widget.settings;
+@override
+void initState() {
+super.initState();
+_pageController = PageController(initialPage: 0);
+_settingsScrollController = ScrollController();
+_advancedCtrl = AnimationController(
+vsync: this,
+duration: const Duration(milliseconds: 360),
+);
+_advancedCurve = CurvedAnimation(
+parent: _advancedCtrl,
+curve: Curves.easeOutCubic,
+reverseCurve: Curves.easeInCubic,
+);
+_advancedCtrl.addListener(_onAdvancedTick);
+final s = widget.settings;
 _themeMode = s.themeMode;
 _currencyType = s.currencyType;
 _customSymbolCtrl = TextEditingController(text: s.customSymbol);
@@ -98,15 +90,20 @@ _ovEnabled = s.overtimeTpl1.enabled;
 _ovHoursCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.hours));
 _ovRateCtrl = TextEditingController(text: formatNumber(s.overtimeTpl1.rate));
 
-_cat1Enabled = s.payoutCat1.enabled;
-_cat1NameCtrl = TextEditingController(text: s.payoutCat1.name);
-_cat1Separate = s.payoutCat1.showSeparateRow;
-_cat1Exclude = s.payoutCat1.excludeFromBalance;
-
-_cat2Enabled = s.payoutCat2.enabled;
-_cat2NameCtrl = TextEditingController(text: s.payoutCat2.name);
-_cat2Separate = s.payoutCat2.showSeparateRow;
-_cat2Exclude = s.payoutCat2.excludeFromBalance;
+_loadCategoriesFromSettings(s);
+}
+void _loadCategoriesFromSettings(AppSettings s) {
+for (final item in _catItems) {
+item.ctrl.dispose();
+}
+_catItems.clear();
+for (final c in s.payoutCategories) {
+_catItems.add((
+id: c.id,
+enabled: c.enabled,
+ctrl: TextEditingController(text: c.name),
+));
+}
 }
 
 void _syncFromSettings() {
@@ -129,62 +126,56 @@ _ovEnabled = s.overtimeTpl1.enabled;
 _ovHoursCtrl.text = formatNumber(s.overtimeTpl1.hours);
 _ovRateCtrl.text = formatNumber(s.overtimeTpl1.rate);
 
-_cat1Enabled = s.payoutCat1.enabled;
-_cat1NameCtrl.text = s.payoutCat1.name;
-_cat1Separate = s.payoutCat1.showSeparateRow;
-_cat1Exclude = s.payoutCat1.excludeFromBalance;
-
-_cat2Enabled = s.payoutCat2.enabled;
-_cat2NameCtrl.text = s.payoutCat2.name;
-_cat2Separate = s.payoutCat2.showSeparateRow;
-_cat2Exclude = s.payoutCat2.excludeFromBalance;
+_loadCategoriesFromSettings(s);
 }
 
-  @override
-  void dispose() {
-    _advancedCtrl.removeListener(_onAdvancedTick);
-    _advancedCtrl.dispose();
-    _pageController.dispose();
-    _settingsScrollController.dispose();
-    _customSymbolCtrl.dispose();
-    _customNameCtrl.dispose();
-    _mult1Ctrl.dispose();
-    _mult2Ctrl.dispose();
-    _regHoursCtrl.dispose();
-    _regRateCtrl.dispose();
-    _ovHoursCtrl.dispose();
-    _ovRateCtrl.dispose();
-    _cat1NameCtrl.dispose();
-    _cat2NameCtrl.dispose();
-    super.dispose();
-  }
+@override
+void dispose() {
+_advancedCtrl.removeListener(_onAdvancedTick);
+_advancedCtrl.dispose();
+_pageController.dispose();
+_settingsScrollController.dispose();
+_customSymbolCtrl.dispose();
+_customNameCtrl.dispose();
+_mult1Ctrl.dispose();
+_mult2Ctrl.dispose();
+_regHoursCtrl.dispose();
+_regRateCtrl.dispose();
+_ovHoursCtrl.dispose();
+_ovRateCtrl.dispose();
+for (final item in _catItems) {
+item.ctrl.dispose();
+}
+super.dispose();
+}
 
-  void _onAdvancedTick() {
-    if (!_advancedExpanded || !_settingsScrollController.hasClients) return;
-    final ctx = _advancedBlockKey.currentContext;
-    if (ctx == null) return;
-    final box = ctx.findRenderObject() as RenderBox?;
-    final listBox = _settingsScrollController.position.context.storageContext
-        .findRenderObject() as RenderBox?;
-    if (box == null || listBox == null) return;
+void _onAdvancedTick() {
+if (!_advancedExpanded || !_settingsScrollController.hasClients) return;
+final ctx = _advancedBlockKey.currentContext;
+if (ctx == null) return;
+final box = ctx.findRenderObject() as RenderBox?;
+final listBox = _settingsScrollController.position.context.storageContext
+.findRenderObject() as RenderBox?;
+if (box == null || listBox == null) return;
 
-    final dy = box.localToGlobal(Offset.zero, ancestor: listBox).dy;
-    final desired = (_settingsScrollController.offset + dy - 8)
-        .clamp(0.0, _settingsScrollController.position.maxScrollExtent);
-    if (desired > _settingsScrollController.offset) {
-      _settingsScrollController.jumpTo(desired);
-    }
-  }
+final dy = box.localToGlobal(Offset.zero, ancestor: listBox).dy;
+final desired = (_settingsScrollController.offset + dy - 8)
+.clamp(0.0, _settingsScrollController.position.maxScrollExtent);
+if (desired > _settingsScrollController.offset) {
+_settingsScrollController.jumpTo(desired);
+}
+}
 
-  void _toggleAdvancedSection() {
-    final next = !_advancedExpanded;
-    setState(() => _advancedExpanded = next);
-    if (next) {
-      _advancedCtrl.forward();
-    } else {
-      _advancedCtrl.reverse();
-    }
-  }
+void _toggleAdvancedSection() {
+final next = !_advancedExpanded;
+setState(() => _advancedExpanded = next);
+if (next) {
+_advancedCtrl.forward();
+} else {
+_advancedCtrl.reverse();
+}
+}
+
 double _parseNum(TextEditingController ctrl, double fallback) {
 final v = double.tryParse(ctrl.text.replaceAll(',', '.'));
 return (v != null && v > 0) ? v : fallback;
@@ -213,22 +204,19 @@ hours: _parseNum(_ovHoursCtrl, 2),
 rate: _parseNum(_ovRateCtrl, 750),
 );
 
-final c1Name = _cat1NameCtrl.text.trim();
-s.payoutCat1 = PayoutCategoryConfig(
-enabled: _cat1Enabled,
-name: c1Name.isNotEmpty ? c1Name : 'Наличные',
-showSeparateRow: _cat1Separate,
-excludeFromBalance: _cat1Separate && _cat1Exclude,
+s.payoutCategories = List.generate(_catItems.length, (i) {
+final item = _catItems[i];
+final trimmed = item.ctrl.text.trim();
+final fallback = i == 0
+? 'Наличные'
+: (i == 1 ? 'Премия' : 'Категория ${i + 1}');
+return PayoutCategoryConfig(
+id: item.id,
+enabled: item.enabled,
+name: trimmed.isNotEmpty ? trimmed : fallback,
 );
-final c2Name = _cat2NameCtrl.text.trim();
-s.payoutCat2 = PayoutCategoryConfig(
-enabled: _cat2Enabled,
-name: c2Name.isNotEmpty ? c2Name : 'Премия',
-showSeparateRow: _cat2Separate,
-excludeFromBalance: _cat2Separate && _cat2Exclude,
-);
+});
 }
-
 void _saveAndPop() {
 if (_popped) return;
 _popped = true;
@@ -250,7 +238,12 @@ mainAxisSize: MainAxisSize.min,
 crossAxisAlignment: CrossAxisAlignment.start,
 children: [
 Text(
-'• Если оба пункта выключены:\n'
+'Включённые категории появляются как кнопки при добавлении или редактировании выплаты. После выбора категории можно задать её режим:',
+style: TextStyle(fontSize: 13.5),
+),
+SizedBox(height: 10),
+Text(
+'• Оба пункта выключены:\n'
 'Выплата идёт в общую строку «Выплачено» и уменьшает «Остаток», но имеет свою подпись в списке за день и в Excel.',
 style: TextStyle(fontSize: 13.5),
 ),
@@ -263,12 +256,12 @@ style: TextStyle(fontSize: 13.5),
 SizedBox(height: 10),
 Text(
 '• Не учитывать в балансе:\n'
-'Сумма выводится отдельной строкой с пометкой «(не учет)», не прибавляется к «Выплачено» и не уменьшает «Остаток».',
+'Сумма выводится отдельной строкой с пометкой «(отдельно)», не прибавляется к «Выплачено» и не уменьшает «Остаток» (учитывается в «Доп. доход» на вкладке «Данные»).',
 style: TextStyle(fontSize: 13.5),
 ),
 SizedBox(height: 10),
 Text(
-'Настройки категории запоминаются внутри каждой созданной выплаты — изменение кнопки позже не повлияет на старые записи.',
+'Параметры запоминаются внутри каждой выплаты — изменение или отключение кнопки позже не повлияет на старые записи.',
 style: TextStyle(fontSize: 12.5, color: Colors.grey),
 ),
 ],
@@ -323,7 +316,6 @@ padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 6, verti
 visualDensity: VisualDensity.compact,
 );
 }
-
 Widget _buildWeekDayBar(bool isDark) {
 final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
 final selectedBg = Theme.of(context).colorScheme.secondaryContainer;
@@ -457,141 +449,110 @@ disabledBorder: capsuleBorder(borderColor),
 ),
 );
 }
+Widget _buildPayoutCategoryRow(int index) {
+  final item = _catItems[index];
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final inactiveBorder = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+  final inactiveColor = isDark ? Colors.grey.shade400 : Colors.grey.shade700;
 
+  final hint = index == 0
+      ? 'Напр. Наличные'
+      : (index == 1 ? 'Напр. Премия' : 'Название категории');
 
-Widget _buildPayoutCategoryEditor({
-required bool enabled,
-required ValueChanged<bool> onToggle,
-required TextEditingController nameCtrl,
-required String labelHint,
-required bool showSeparate,
-required ValueChanged<bool> onSeparateChanged,
-required bool excludeFromBalance,
-required ValueChanged<bool> onExcludeChanged,
-}) {
-const accentColor = Colors.green;
-final borderColor = enabled
-? accentColor.withValues(alpha: 0.75)
-: accentColor.withValues(alpha: 0.3);
-
-OutlineInputBorder capsuleBorder(Color color, [double width = 1.4]) =>
-OutlineInputBorder(
-borderRadius: BorderRadius.circular(20),
-borderSide: BorderSide(color: color, width: width),
-);
-
-return Padding(
-padding: const EdgeInsets.only(bottom: 12),
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.stretch,
-children: [
-Row(
-children: [
-SizedBox(
-width: 42,
-height: 34,
-child: Transform.scale(
-scale: 0.82,
-alignment: Alignment.centerLeft,
-child: Switch(
-value: enabled,
-onChanged: onToggle,
-materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-),
-),
-),
-const SizedBox(width: 16),
-Expanded(
-child: SizedBox(
-height: 34,
-child: TextField(
-controller: nameCtrl,
-enabled: enabled,
-textAlign: TextAlign.center,
-style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-decoration: InputDecoration(
-labelText: labelHint,
-isDense: true,
-contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-enabledBorder: capsuleBorder(borderColor),
-focusedBorder: capsuleBorder(accentColor, 1.8),
-disabledBorder: capsuleBorder(borderColor),
-),
-),
-),
-),
-],
-),
-if (enabled) ...[
-const SizedBox(height: 4),
-Padding(
-padding: const EdgeInsets.only(left: 52),
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-children: [
-InkWell(
-borderRadius: BorderRadius.circular(8),
-onTap: () => onSeparateChanged(!showSeparate),
-child: Row(
-children: [
-SizedBox(
-width: 28,
-height: 28,
-child: Checkbox(
-value: showSeparate,
-activeColor: Colors.green,
-onChanged: (v) => onSeparateChanged(v ?? false),
-materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-),
-),
-const SizedBox(width: 6),
-const Expanded(
-child: Text(
-'Выводить отдельной строкой',
-style: TextStyle(fontSize: 13),
-),
-),
-],
-),
-),
-if (showSeparate)
-Padding(
-padding: const EdgeInsets.only(left: 16, top: 2),
-child: InkWell(
-borderRadius: BorderRadius.circular(8),
-onTap: () => onExcludeChanged(!excludeFromBalance),
-child: Row(
-children: [
-SizedBox(
-width: 28,
-height: 28,
-child: Checkbox(
-value: excludeFromBalance,
-activeColor: Colors.green,
-onChanged: (v) => onExcludeChanged(v ?? false),
-materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-),
-),
-const SizedBox(width: 6),
-const Expanded(
-child: Text(
-'Не учитывать в балансе',
-style: TextStyle(fontSize: 13),
-),
-),
-],
-),
-),
-),
-],
-),
-),
-],
-],
-),
-);
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Row(
+      children: [
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 215),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              height: 30,
+              padding: const EdgeInsets.only(left: 5, right: 10),
+              decoration: BoxDecoration(
+                color: item.enabled
+                    ? Colors.green.withValues(alpha: isDark ? 0.22 : 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(
+                  color: item.enabled ? Colors.green : inactiveBorder,
+                  width: item.enabled ? 1.4 : 1.0,
+                ),
+              ),
+              child: Row(
+                children: [
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      setState(() {
+                        _catItems[index] = (
+                        id: item.id,
+                        enabled: !item.enabled,
+                        ctrl: item.ctrl,
+                        );
+                      });
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        item.enabled
+                            ? Icons.check_circle
+                            : Icons.add_circle_outline,
+                        size: 16,
+                        color: item.enabled ? Colors.green : inactiveColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: TextField(
+                      controller: item.ctrl,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: item.enabled
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                        color: item.enabled
+                            ? (isDark
+                            ? Colors.green.shade300
+                            : Colors.green.shade900)
+                            : null,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: hint,
+                        hintStyle: TextStyle(
+                          fontSize: 12.5,
+                          color: inactiveColor.withValues(alpha: 0.7),
+                        ),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding:
+                        const EdgeInsets.symmetric(vertical: 5),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          icon: const Icon(Icons.close, size: 18, color: Colors.grey),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          onPressed: () {
+            setState(() {
+              item.ctrl.dispose();
+              _catItems.removeAt(index);
+            });
+          },
+        ),
+      ],
+    ),
+  );
 }
-
 
 @override
 Widget build(BuildContext context) {
@@ -698,7 +659,6 @@ selected: {_themeMode},
 onSelectionChanged: (val) => setState(() => _themeMode = val.first),
 ),
 const SizedBox(height: 18),
-
 
 _sectionTitle('Валюта'),
 SegmentedButton<String>(
@@ -817,7 +777,6 @@ onChanged: (val) => setState(() => _cellDisplayMode = val!),
 ),
 const SizedBox(height: 12),
 
-
 Container(
 key: _advancedBlockKey,
 decoration: BoxDecoration(
@@ -844,21 +803,21 @@ const Text(
 'Расширенные настройки',
 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
 ),
-  AnimatedRotation(
-    turns: _advancedExpanded ? 0.5 : 0.0,
-    duration: const Duration(milliseconds: 360),
-    curve: Curves.easeOutCubic,
-    child: const Icon(Icons.expand_more, size: 22),
-  ),
+AnimatedRotation(
+turns: _advancedExpanded ? 0.5 : 0.0,
+duration: const Duration(milliseconds: 360),
+curve: Curves.easeOutCubic,
+child: const Icon(Icons.expand_more, size: 22),
+),
 ],
 ),
 ),
 ),
 ),
-  SizeTransition(
-    sizeFactor: _advancedCurve,
-    axisAlignment: -1.0,
-    child: Padding(
+SizeTransition(
+sizeFactor: _advancedCurve,
+axisAlignment: -1.0,
+child: Padding(
 padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
 child: Column(
 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -952,36 +911,78 @@ color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
 ],
 ),
 ),
-_buildPayoutCategoryEditor(
-enabled: _cat1Enabled,
-onToggle: (v) => setState(() => _cat1Enabled = v),
-nameCtrl: _cat1NameCtrl,
-labelHint: 'Кнопка 1 (напр. Наличные)',
-showSeparate: _cat1Separate,
-onSeparateChanged: (v) => setState(() {
-_cat1Separate = v;
-if (!v) _cat1Exclude = false;
-}),
-excludeFromBalance: _cat1Exclude,
-onExcludeChanged: (v) => setState(() => _cat1Exclude = v),
+...List.generate(
+_catItems.length,
+(i) => _buildPayoutCategoryRow(i),
 ),
-_buildPayoutCategoryEditor(
-enabled: _cat2Enabled,
-onToggle: (v) => setState(() => _cat2Enabled = v),
-nameCtrl: _cat2NameCtrl,
-labelHint: 'Кнопка 2 (напр. Премия)',
-showSeparate: _cat2Separate,
-onSeparateChanged: (v) => setState(() {
-_cat2Separate = v;
-if (!v) _cat2Exclude = false;
-}),
-excludeFromBalance: _cat2Exclude,
-onExcludeChanged: (v) => setState(() => _cat2Exclude = v),
-),
+  if (_catItems.length < 8)
+    Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: GestureDetector(
+          onTap: () {
+            setState(() {
+              final newId =
+                  'cat_${DateTime.now().millisecondsSinceEpoch}';
+              _catItems.add((
+              id: newId,
+              enabled: true,
+              ctrl: TextEditingController(),
+              ));
+            });
+            WidgetsBinding.instance
+                .addPostFrameCallback((_) {
+              if (!mounted ||
+                  !_settingsScrollController
+                      .hasClients) return;
+              _settingsScrollController.animateTo(
+                _settingsScrollController
+                    .position.maxScrollExtent,
+                duration: const Duration(
+                    milliseconds: 240),
+                curve: Curves.easeOutCubic,
+              );
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+                horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.green.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: Colors.green,
+                width: 1.2,
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.add_circle_outline,
+                  size: 15,
+                  color: Colors.green,
+                ),
+                SizedBox(width: 5),
+                Text(
+                  'Добавить категорию',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.green,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
 ],
 ),
 ),
-  ),
+),
 ],
 ),
 ),
@@ -990,39 +991,40 @@ onExcludeChanged: (v) => setState(() => _cat2Exclude = v),
 ),
 
   DataTab(
-entries: widget.entries,
-settings: widget.settings,
-onRestoreJson: (rawJson) async {
-await widget.onRestoreJson(rawJson);
-if (mounted) {
-setState(() {
-_syncFromSettings();
-});
-}
-},
-onSelectMonth: (month) async {
-if (widget.onSelectMonth != null) {
-await widget.onSelectMonth!(month);
-if (mounted) setState(() {});
-}
-},
-onOpenClearDates: _openClearDatesScreen,
-),
+    entries: widget.entries,
+    settings: widget.settings,
+    onRestoreJson: (rawJson) async {
+      await widget.onRestoreJson(rawJson);
+      if (mounted) {
+        setState(() {
+          _syncFromSettings();
+        });
+      }
+    },
+    onSelectMonth: (month) async {
+      if (widget.onSelectMonth != null) {
+        await widget.onSelectMonth!(month);
+        if (mounted) setState(() {});
+      }
+    },
+    onOpenClearDates: _openClearDatesScreen,
+  ),
 ],
 ),
-bottomNavigationBar: SafeArea(
-child: Padding(
-padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-child: FilledButton(
-onPressed: _saveAndPop,
-style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
-child: const Text('Назад', style: TextStyle(fontSize: 15)),
-),
-),
-),
+  bottomNavigationBar: SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+      child: FilledButton(
+        onPressed: _saveAndPop,
+        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
+        child: const Text('Назад', style: TextStyle(fontSize: 15)),
+      ),
+    ),
+  ),
 ),
 );
 }
+
 Widget _sectionTitle(String text) {
   return Padding(
     padding: const EdgeInsets.only(bottom: 8),
@@ -1062,7 +1064,6 @@ class _FastSwipePagePhysics extends PageScrollPhysics {
   @override
   double get minFlingVelocity => 120.0;
 }
-
 class ClearEntriesScreen extends StatefulWidget {
   final AppSettings settings;
   final Map<int, List<WorkEntry>> dayEntriesCache;
@@ -1125,23 +1126,23 @@ _selectedDates.add(day);
 }
 
 void _confirmClear() {
-  if (_selectedDates.isEmpty) return;
-  if (!_clearRegular && !_clearOvertime && !_clearPayouts) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Выберите хотя бы один тип записей для удаления')),
-    );
-    return;
-  }
+if (_selectedDates.isEmpty) return;
+if (!_clearRegular && !_clearOvertime && !_clearPayouts) {
+ScaffoldMessenger.of(context).showSnackBar(
+const SnackBar(content: Text('Выберите хотя бы один тип записей для удаления')),
+);
+return;
+}
 
-  Navigator.pop(
-    context,
-    ClearFilterResult(
-      dates: Set.of(_selectedDates),
-      clearRegular: _clearRegular,
-      clearOvertime: _clearOvertime,
-      clearPayouts: _clearPayouts,
-    ),
-  );
+Navigator.pop(
+context,
+ClearFilterResult(
+dates: Set.of(_selectedDates),
+clearRegular: _clearRegular,
+clearOvertime: _clearOvertime,
+clearPayouts: _clearPayouts,
+),
+);
 }
 
 Widget _buildMonthCalendarPage(DateTime monthDate, bool isDark, int firstDay, List<String> orderedWeekDays) {
