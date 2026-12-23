@@ -24,6 +24,7 @@ late DateTime _pickerMonth;
 late Set<DateTime> _selectedDates;
 late DateTime _lastTappedDate;
 late EntryType _selectedType;
+String? _selectedPayoutCategoryId;
 
 late int _accountingYear;
 late int _accountingMonth;
@@ -57,6 +58,7 @@ _pickerMonth = DateTime(start.year, start.month);
 _selectedDates = {start};
 _lastTappedDate = start;
 _selectedType = e?.type ?? EntryType.regularShift;
+_selectedPayoutCategoryId = e?.type == EntryType.payout ? e?.payoutCategoryId : null;
 
 if (e != null && e.type == EntryType.payout && e.accountingYear != null && e.accountingMonth != null) {
 _accountingYear = e.accountingYear!;
@@ -120,6 +122,7 @@ _payoutAmountController.dispose();
 _noteController.dispose();
 super.dispose();
 }
+
 void _setDefaultAccountingMonth(DateTime date) {
 if (date.day <= 10) {
 final prev = DateTime(date.year, date.month - 1);
@@ -171,12 +174,12 @@ _selectedDates = {_lastTappedDate};
 _pickerMonth = DateTime(_lastTappedDate.year, _lastTappedDate.month);
 _setDefaultAccountingMonth(_lastTappedDate);
 } else if (widget.existingEntry == null) {
-  if (newType == EntryType.regularShift) {
-    _hoursController.text = formatNumber(widget.settings.lastRegularHours);
-  } else if (newType == EntryType.overtimeShift) {
-    _hoursController.text = formatNumber(widget.settings.lastOvertimeHours);
-    _multiplierController.text = formatNumber(widget.settings.lastOvertimeMultiplier);
-  }
+if (newType == EntryType.regularShift) {
+_hoursController.text = formatNumber(widget.settings.lastRegularHours);
+} else if (newType == EntryType.overtimeShift) {
+_hoursController.text = formatNumber(widget.settings.lastOvertimeHours);
+_multiplierController.text = formatNumber(widget.settings.lastOvertimeMultiplier);
+}
 }
 });
 if (_noteFocusNode.hasFocus || _payoutAmountFocusNode.hasFocus) {
@@ -213,6 +216,33 @@ final amount = double.tryParse(_payoutAmountController.text.replaceAll(',', '.')
 if (amount <= 0) return;
 
 final singleDate = _selectedDates.first;
+final existing = widget.existingEntry;
+
+String? catName;
+bool catSeparate = false;
+bool catExclude = false;
+
+if (_selectedPayoutCategoryId != null) {
+if (existing != null &&
+existing.type == EntryType.payout &&
+existing.payoutCategoryId == _selectedPayoutCategoryId &&
+existing.payoutCategoryName != null) {
+catName = existing.payoutCategoryName;
+catSeparate = existing.payoutSeparateRow;
+catExclude = existing.payoutExcludeFromBalance;
+} else {
+final cfg = widget.settings.getPayoutCategory(_selectedPayoutCategoryId);
+if (cfg != null) {
+final trimmed = cfg.name.trim();
+catName = trimmed.isNotEmpty
+? trimmed
+: (_selectedPayoutCategoryId == 'cat1' ? 'Наличные' : 'Премия');
+catSeparate = cfg.effectiveShowSeparate;
+catExclude = cfg.effectiveExcludeFromBalance;
+}
+}
+}
+
 created.add(WorkEntry(
 id: '${DateTime.now().millisecondsSinceEpoch}_${counter++}',
 date: singleDate,
@@ -221,6 +251,10 @@ amount: amount,
 note: _noteController.text.trim(),
 accountingYear: _accountingYear,
 accountingMonth: _accountingMonth,
+payoutCategoryId: _selectedPayoutCategoryId,
+payoutCategoryName: catName,
+payoutSeparateRow: catSeparate,
+payoutExcludeFromBalance: catExclude,
 ));
 Navigator.pop(context, {'entries': created, 'replacedId': widget.existingEntry?.id});
 } else {
@@ -254,6 +288,7 @@ Navigator.pop(context, {
 });
 }
 }
+
 void _saveFromTemplate(ShiftTemplate tpl, EntryType targetType) {
 if (_selectedDates.isEmpty) return;
 final List<WorkEntry> created = [];
@@ -415,6 +450,7 @@ decoration: BoxDecoration(color: col, shape: BoxShape.circle),
 ),
 );
 }
+
 Widget _buildTypeTab(EntryType type, String label, bool isDark) {
 final isSelected = _selectedType == type;
 final activeColor = _activeColorForType(type);
@@ -451,6 +487,7 @@ color: isSelected
 ),
 );
 }
+
 
 Widget _buildShiftInputsRow(String sym, bool isOvertime, bool isDark) {
 final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
@@ -605,6 +642,14 @@ style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
 ],
 );
 }
+
+
+String _capitalizeFirst(String s) {
+final t = s.trim();
+if (t.isEmpty) return t;
+return t[0].toUpperCase() + t.substring(1);
+}
+
 Widget _buildQuickTemplatesRow(String sym, bool isDark) {
 final regTpl = widget.settings.regularTpl1;
 final ovTpl = widget.settings.overtimeTpl1;
@@ -679,6 +724,98 @@ Row(children: buttons),
 );
 }
 
+Widget _buildPayoutCategoriesRow(bool isDark) {
+final cat1 = widget.settings.payoutCat1;
+final cat2 = widget.settings.payoutCat2;
+final existing = widget.existingEntry;
+final showCat1 = cat1.enabled || _selectedPayoutCategoryId == 'cat1';
+final showCat2 = cat2.enabled || _selectedPayoutCategoryId == 'cat2';
+
+if (!showCat1 && !showCat2) return const SizedBox.shrink();
+
+Widget buildCatButton(String id, PayoutCategoryConfig cfg, String fallbackName) {
+final isSelected = _selectedPayoutCategoryId == id;
+String rawLabel;
+if (existing != null &&
+existing.type == EntryType.payout &&
+existing.payoutCategoryId == id &&
+existing.payoutCategoryName != null &&
+existing.payoutCategoryName!.trim().isNotEmpty) {
+rawLabel = existing.payoutCategoryName!.trim();
+} else {
+rawLabel = cfg.name.trim().isNotEmpty ? cfg.name.trim() : fallbackName;
+}
+final label = _capitalizeFirst(rawLabel);
+
+return Expanded(
+child: OutlinedButton(
+onPressed: () {
+setState(() {
+_selectedPayoutCategoryId = isSelected ? null : id;
+});
+},
+style: OutlinedButton.styleFrom(
+backgroundColor: isSelected
+? Colors.green.withValues(alpha: isDark ? 0.30 : 0.18)
+: Colors.transparent,
+foregroundColor: isDark ? Colors.white : Colors.green.shade900,
+side: BorderSide(
+color: isSelected
+? Colors.green
+: Colors.green.withValues(alpha: 0.6),
+width: isSelected ? 1.8 : 1.0,
+),
+padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+visualDensity: VisualDensity.compact,
+),
+child: Text(
+label,
+maxLines: 1,
+softWrap: false,
+overflow: TextOverflow.ellipsis,
+style: TextStyle(
+fontSize: 13,
+fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+),
+),
+),
+);
+}
+
+final List<Widget> buttons = [];
+if (showCat1) {
+buttons.add(buildCatButton('cat1', cat1, 'Наличные'));
+}
+if (showCat1 && showCat2) {
+buttons.add(const SizedBox(width: 8));
+}
+if (showCat2) {
+buttons.add(buildCatButton('cat2', cat2, 'Премия'));
+}
+
+return Padding(
+padding: const EdgeInsets.only(top: 8),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Padding(
+padding: const EdgeInsets.only(left: 6, bottom: 4),
+child: Text(
+'Категория выплаты',
+style: TextStyle(
+fontSize: 11.5,
+fontWeight: FontWeight.w600,
+color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+),
+),
+),
+Row(children: buttons),
+],
+),
+);
+}
+
+
 Widget _buildNoteField(Color borderColor, bool isPayout) {
 return ConstrainedBox(
 key: _noteFieldKey,
@@ -715,183 +852,187 @@ contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
 ),
 );
 }
+
 @override
 Widget build(BuildContext context) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
-  final isPayout = _selectedType == EntryType.payout;
-  final isOvertime = _selectedType == EntryType.overtimeShift;
-  final isEditing = widget.existingEntry != null;
-  final sym = widget.settings.currencySymbol;
-  final activeColor = _activeColorForType(_selectedType);
+final isDark = Theme.of(context).brightness == Brightness.dark;
+final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+final isPayout = _selectedType == EntryType.payout;
+final isOvertime = _selectedType == EntryType.overtimeShift;
+final isEditing = widget.existingEntry != null;
+final sym = widget.settings.currencySymbol;
+final activeColor = _activeColorForType(_selectedType);
 
-  return GestureDetector(
-    behavior: HitTestBehavior.translucent,
-    onHorizontalDragEnd: (details) {
-      final dx = details.primaryVelocity ?? 0;
-      if (dx.abs() < 150) return;
-      final values = EntryType.values;
-      final currentIndex = values.indexOf(_selectedType);
-      if (dx < 0 && currentIndex < values.length - 1) {
-        _onTypeChanged(values[currentIndex + 1]);
-      } else if (dx > 0 && currentIndex > 0) {
-        _onTypeChanged(values[currentIndex - 1]);
-      }
-    },
-    child: Scaffold(
-      resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        toolbarHeight: 42,
-        title: Text(
-          isEditing ? 'Редактирование' : 'Новая запись',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-        ),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        top: false,
-        child: _KeyboardInsetBox(
-          onInsetGrowing: () {
-            if (_noteFocusNode.hasFocus || _payoutAmountFocusNode.hasFocus) {
-              _jumpToBottomNow();
-            }
-          },
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1E2228) : Colors.grey.shade200,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    children: [
-                      _buildTypeTab(EntryType.regularShift, 'Основная', isDark),
-                      _buildTypeTab(EntryType.overtimeShift, 'Переработка', isDark),
-                      _buildTypeTab(EntryType.payout, 'Выплата', isDark),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: _scrollController,
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      RepaintBoundary(
-                        child: _buildCompactCalendar(isDark),
-                      ),
-                      const SizedBox(height: 6),
-                      if (!isPayout) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: activeColor.withValues(alpha: isDark ? 0.25 : 0.16),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: activeColor, width: 1.5),
-                          ),
-                          child: Text(
-                            _selectedDates.length > 1
-                                ? 'Смена: ${formatNumber(_calculatedShiftSum)} $sym  •  Всего (${_selectedDates.length} дн.): ${formatNumber(_calculatedShiftSum * _selectedDates.length)} $sym'
-                                : 'Итого за смену: ${formatNumber(_calculatedShiftSum)} $sym',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.bold,
-                              color: isDark ? Colors.white : activeColor.shade900,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        _buildShiftInputsRow(sym, isOvertime, isDark),
-                        const SizedBox(height: 8),
-                        _buildNoteField(borderColor, false),
-                        _buildQuickTemplatesRow(sym, isDark),
-                      ] else ...[
-                        const Center(
-                          child: Text('Учет за месяц', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                        ),
-                        const SizedBox(height: 4),
-                        Container(
-                          height: 38,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(19),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.chevron_left, size: 20),
-                                padding: EdgeInsets.zero,
-                                onPressed: () => _changeAccountingMonth(-1),
-                              ),
-                              Text(
-                                '${_monthNames[_accountingMonth - 1]} $_accountingYear',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.chevron_right, size: 20),
-                                padding: EdgeInsets.zero,
-                                onPressed: () => _changeAccountingMonth(1),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          height: 38,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(19),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: TextField(
-                              controller: _payoutAmountController,
-                              focusNode: _payoutAmountFocusNode,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              scrollPadding: EdgeInsets.zero,
-                              onTap: _jumpToBottomNow,
-                              style: const TextStyle(fontSize: 13.5),
-                              decoration: InputDecoration(
-                                hintText: 'Сумма выплаты ($sym)',
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        _buildNoteField(borderColor, true),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: _save,
-                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
-                    child: Text(isEditing ? 'Сохранить изменения' : 'Сохранить', style: const TextStyle(fontSize: 15)),
-                  ),
-                ),
-              ),
-            ],
+return GestureDetector(
+behavior: HitTestBehavior.translucent,
+onHorizontalDragEnd: (details) {
+final dx = details.primaryVelocity ?? 0;
+if (dx.abs() < 150) return;
+final values = EntryType.values;
+final currentIndex = values.indexOf(_selectedType);
+if (dx < 0 && currentIndex < values.length - 1) {
+_onTypeChanged(values[currentIndex + 1]);
+} else if (dx > 0 && currentIndex > 0) {
+_onTypeChanged(values[currentIndex - 1]);
+}
+},
+child: Scaffold(
+resizeToAvoidBottomInset: false,
+appBar: AppBar(
+toolbarHeight: 42,
+title: Text(
+isEditing ? 'Редактирование' : 'Новая запись',
+style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+),
+centerTitle: true,
+),
+body: SafeArea(
+top: false,
+child: _KeyboardInsetBox(
+onInsetGrowing: () {
+if (_noteFocusNode.hasFocus || _payoutAmountFocusNode.hasFocus) {
+_jumpToBottomNow();
+}
+},
+child: Column(
+children: [
+Padding(
+padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+child: Container(
+padding: const EdgeInsets.all(3),
+decoration: BoxDecoration(
+color: isDark ? const Color(0xFF1E2228) : Colors.grey.shade200,
+borderRadius: BorderRadius.circular(20),
+),
+child: Row(
+children: [
+_buildTypeTab(EntryType.regularShift, 'Основная', isDark),
+_buildTypeTab(EntryType.overtimeShift, 'Переработка', isDark),
+_buildTypeTab(EntryType.payout, 'Выплата', isDark),
+],
+),
+),
+),
+
+
+  Expanded(
+    child: SingleChildScrollView(
+      controller: _scrollController,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RepaintBoundary(
+            child: _buildCompactCalendar(isDark),
           ),
-        ),
+          const SizedBox(height: 6),
+          if (!isPayout) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
+              decoration: BoxDecoration(
+                color: activeColor.withValues(alpha: isDark ? 0.25 : 0.16),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: activeColor, width: 1.5),
+              ),
+              child: Text(
+                _selectedDates.length > 1
+                    ? 'Смена: ${formatNumber(_calculatedShiftSum)} $sym  •  Всего (${_selectedDates.length} дн.): ${formatNumber(_calculatedShiftSum * _selectedDates.length)} $sym'
+                    : 'Итого за смену: ${formatNumber(_calculatedShiftSum)} $sym',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : activeColor.shade900,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(height: 6),
+            _buildShiftInputsRow(sym, isOvertime, isDark),
+            const SizedBox(height: 8),
+            _buildNoteField(borderColor, false),
+            _buildQuickTemplatesRow(sym, isDark),
+          ] else ...[
+            const Center(
+              child: Text('Учет за месяц', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              height: 38,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(19),
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left, size: 20),
+                    padding: EdgeInsets.zero,
+                    onPressed: () => _changeAccountingMonth(-1),
+                  ),
+                  Text(
+                    '${_monthNames[_accountingMonth - 1]} $_accountingYear',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right, size: 20),
+                    padding: EdgeInsets.zero,
+                    onPressed: () => _changeAccountingMonth(1),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              height: 38,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(19),
+                border: Border.all(color: borderColor),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: TextField(
+                  controller: _payoutAmountController,
+                  focusNode: _payoutAmountFocusNode,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  scrollPadding: EdgeInsets.zero,
+                  onTap: _jumpToBottomNow,
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    hintText: 'Сумма выплаты ($sym)',
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildNoteField(borderColor, true),
+            _buildPayoutCategoriesRow(isDark),
+          ],
+        ],
       ),
     ),
-  );
+  ),
+  Padding(
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+    child: SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: _save,
+        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
+        child: Text(isEditing ? 'Сохранить изменения' : 'Сохранить', style: const TextStyle(fontSize: 15)),
+      ),
+    ),
+  ),
+],
+),
+),
+),
+),
+);
 }
 }
 
@@ -931,3 +1072,4 @@ class _KeyboardInsetBoxState extends State<_KeyboardInsetBox> {
 extension on Color {
   Color get shade900 => HSLColor.fromColor(this).withLightness(0.28).toColor();
 }
+

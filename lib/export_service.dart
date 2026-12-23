@@ -94,6 +94,7 @@ final numStr = value == value.roundToDouble()
 : value.toStringAsFixed(2);
 return '<c r="$ref" s="$styleIndex" t="n"><v>$numStr</v></c>';
 }
+
 static Map<String, String> generateXlsxFiles({
 required List<WorkEntry> entries,
 required AppSettings settings,
@@ -113,17 +114,17 @@ sheetSb.writeln('<sheetFormatPr baseColWidth="7" defaultColWidth="7.5" defaultRo
 
 final sortedMonths = [...config.months]..sort();
 final int maxDays = sortedMonths
-    .map((m) => DateTime(config.year, m + 1, 0).day)
-    .reduce((a, b) => a > b ? a : b);
+.map((m) => DateTime(config.year, m + 1, 0).day)
+.reduce((a, b) => a > b ? a : b);
 
 sheetSb.writeln('<cols>');
 sheetSb.writeln('<col min="1" max="1" width="24" customWidth="1"/>');
 for (int c = 2; c <= maxDays + 1; c++) {
-  sheetSb.writeln('<col min="$c" max="$c" width="7.5" customWidth="1"/>');
+sheetSb.writeln('<col min="$c" max="$c" width="7.5" customWidth="1"/>');
 }
 if (config.includeTotalsColumn) {
-  final totalColIdx = maxDays + 2;
-  sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1"/>');
+final totalColIdx = maxDays + 2;
+sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1"/>');
 }
 sheetSb.writeln('</cols>');
 sheetSb.writeln('<sheetData>');
@@ -171,9 +172,43 @@ final regHours = List<double>.filled(daysInMonth + 1, 0);
 final otHours = List<double>.filled(daysInMonth + 1, 0);
 final regPay = List<double>.filled(daysInMonth + 1, 0);
 final otPay = List<double>.filled(daysInMonth + 1, 0);
+
 final payouts = List<double>.filled(daysInMonth + 1, 0);
 final dayNoteLines = List.generate(daysInMonth + 1, (_) => <String>[]);
 final List<WorkEntry> shiftedPayouts = [];
+
+final Map<String, ({String title, bool exclude, List<double> values, List<List<String>> notes, List<WorkEntry> shifted})> sepGroups = {};
+
+String? resolveCatLabel(WorkEntry p) {
+final saved = p.payoutCategoryName?.trim();
+if (saved != null && saved.isNotEmpty) return saved;
+final cfg = settings.getPayoutCategory(p.payoutCategoryId);
+final current = cfg?.name.trim();
+if (current != null && current.isNotEmpty) return current;
+if (p.payoutCategoryId == 'cat1') return 'Наличные';
+if (p.payoutCategoryId == 'cat2') return 'Премия';
+return null;
+}
+
+String formatPayoutComment(WorkEntry p, {bool includeCategoryName = true}) {
+final catName = includeCategoryName ? resolveCatLabel(p) : null;
+final parts = <String>[
+if (catName != null) catName,
+if (p.note.isNotEmpty) p.note,
+];
+final suffix = parts.isNotEmpty ? ' — ${parts.join(', ')}' : '';
+return '${_fmtNum(p.amount)}$suffix';
+}
+
+String formatShiftedComment(WorkEntry p, {bool includeCategoryName = true}) {
+final catName = includeCategoryName ? resolveCatLabel(p) : null;
+final parts = <String>[
+if (catName != null) catName,
+if (p.note.isNotEmpty) p.note,
+];
+final notePart = parts.isNotEmpty ? ' (${parts.join(', ')})' : '';
+return 'Выплачено ${_fmtDate(p.date)}: ${_fmtNum(p.amount)} ${settings.currencySymbol}$notePart';
+}
 
 for (final e in entries) {
 if (e.isDisabled) continue;
@@ -181,14 +216,43 @@ if (e.type == EntryType.payout) {
 final targetYear = e.accountingYear ?? e.date.year;
 final targetMonth = e.accountingMonth ?? e.date.month;
 if (targetYear == config.year && targetMonth == month) {
+final countsToMain = !e.payoutExcludeFromBalance;
+final isSep = e.payoutSeparateRow;
+String? sepKey;
+if (isSep) {
+final title = resolveCatLabel(e) ?? 'Категория';
+sepKey = '${title}_${e.payoutExcludeFromBalance}';
+sepGroups.putIfAbsent(
+sepKey,
+() => (
+title: title,
+exclude: e.payoutExcludeFromBalance,
+values: List<double>.filled(daysInMonth + 1, 0),
+notes: List.generate(daysInMonth + 1, (_) => <String>[]),
+shifted: <WorkEntry>[],
+),
+);
+}
+
 if (e.date.year == config.year && e.date.month == month) {
 final d = e.date.day;
+if (countsToMain) {
 payouts[d] += e.amount;
+final cmt = formatPayoutComment(e);
+if (cmt != _fmtNum(e.amount)) {
+dayNoteLines[d].add(cmt);
+}
+}
+if (sepKey != null) {
+final grp = sepGroups[sepKey]!;
+grp.values[d] += e.amount;
 if (e.note.isNotEmpty) {
-dayNoteLines[d].add('${_fmtNum(e.amount)} — ${e.note}');
+grp.notes[d].add(formatPayoutComment(e, includeCategoryName: false));
+}
 }
 } else {
-shiftedPayouts.add(e);
+if (countsToMain) shiftedPayouts.add(e);
+if (sepKey != null) sepGroups[sepKey]!.shifted.add(e);
 }
 }
 } else if (e.date.year == config.year && e.date.month == month) {
@@ -202,17 +266,28 @@ otPay[d] += e.amount;
 }
 }
 }
-if (shiftedPayouts.isNotEmpty) {
-shiftedPayouts.sort((a, b) => b.date.compareTo(a.date));
-for (int i = 0; i < shiftedPayouts.length; i++) {
-final p = shiftedPayouts[i];
+
+void applyShifted(
+List<WorkEntry> shiftedList,
+List<double> targetValues,
+List<List<String>> targetComments, {
+required bool includeCategoryName,
+}) {
+if (shiftedList.isEmpty) return;
+shiftedList.sort((a, b) => b.date.compareTo(a.date));
+for (int i = 0; i < shiftedList.length; i++) {
+final p = shiftedList[i];
 final targetDay = (daysInMonth - i).clamp(1, daysInMonth);
-payouts[targetDay] += p.amount;
-final notePart = p.note.isNotEmpty ? ' (${p.note})' : '';
-dayNoteLines[targetDay].add(
-'Выплачено ${_fmtDate(p.date)}: ${_fmtNum(p.amount)} ${settings.currencySymbol}$notePart',
+targetValues[targetDay] += p.amount;
+targetComments[targetDay].add(
+formatShiftedComment(p, includeCategoryName: includeCategoryName),
 );
 }
+}
+
+applyShifted(shiftedPayouts, payouts, dayNoteLines, includeCategoryName: true);
+for (final grp in sepGroups.values) {
+applyShifted(grp.shifted, grp.values, grp.notes, includeCategoryName: false);
 }
 
 void writeMetricRow(
@@ -269,6 +344,13 @@ writeMetricRow('Оплата перераб. ($curr)', otPay);
 
 if (config.includePayouts) {
 writeMetricRow('Выплачено ($curr)', payouts, cellComments: dayNoteLines);
+
+for (final grp in sepGroups.values) {
+final hasSum = grp.values.any((v) => v > 0);
+if (!hasSum) continue;
+final prefix = grp.exclude ? '' : '  в т.ч. ';
+writeMetricRow('$prefix${grp.title} ($curr)', grp.values, cellComments: grp.notes);
+}
 }
 
 if (!isLastMonth) {
@@ -315,6 +397,8 @@ files['xl/drawings/vmlDrawing1.vml'] = _buildVmlDrawingXml(comments);
 
 return files;
 }
+
+
 static String _buildContentTypesXml({required bool hasComments}) {
 const nsTypes = '$_ooxmlHost/package/2006/content-types';
 final extra = hasComments
@@ -371,6 +455,7 @@ return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 '<Relationship Id="rId2" Type="$relComments" Target="../comments1.xml"/>'
 '</Relationships>';
 }
+
 static String _buildStylesXml() {
 const nsMain = '$_ooxmlHost/spreadsheetml/2006/main';
 const thinBorder = '<border>'
@@ -406,29 +491,20 @@ return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
 '</cellStyleXfs>'
 '<cellXfs count="9">'
-// 0: системный базовый стиль (не используем для данных)
 '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-// 1: заголовок месяца (слева + рамка)
 '<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="left" vertical="center"/></xf>'
-// 2: шапка обычного дня / "Итого" (по центру + рамка)
 '<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="center" vertical="center"/></xf>'
-// 3: шапка выходного дня (зелёная + по центру + рамка)
 '<xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="center" vertical="center"/></xf>'
-// 4: название строки слева (слева + рамка)
 '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="left" vertical="center"/></xf>'
-// 5: ячейка выходного дня (бледно-зелёная + по центру + рамка)
 '<xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="center" vertical="center"/></xf>'
-// 6: колонка Итого (жёлтая + жирный + по центру + рамка)
 '<xf numFmtId="0" fontId="1" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="center" vertical="center"/></xf>'
-// 7: белая разделительная строка без рамки
 '<xf numFmtId="0" fontId="0" fillId="7" borderId="0" xfId="0" applyFill="1" applyBorder="1"/>'
-// 8: обычная ячейка данных (тонкая рамка + строго по центру)
 '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">'
 '<alignment horizontal="center" vertical="center"/></xf>'
 '</cellXfs>'
@@ -451,74 +527,75 @@ sb.writeln('</comment>');
 sb.writeln('</commentList></comments>');
 return sb.toString();
 }
-static String _buildVmlDrawingXml(List<_XlsxComment> comments) {
-  final sb = StringBuffer();
-  sb.writeln('<xml xmlns:v="urn:schemas-microsoft-com:vml" '
-      'xmlns:o="urn:schemas-microsoft-com:office:office" '
-      'xmlns:x="urn:schemas-microsoft-com:office:excel">');
-  sb.writeln('<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>');
-  sb.writeln('<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" '
-      'path="m,l,21600r21600,l21600,xe">'
-      '<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>');
 
-  for (int i = 0; i < comments.length; i++) {
-    final c = comments[i];
-    final shapeId = 1025 + i;
-    sb.writeln('<v:shape id="_x0000_s$shapeId" type="#_x0000_t202" '
-        'style="position:absolute;width:140pt;height:48pt;z-index:${i + 1};visibility:hidden" '
-        'fillcolor="#ffffe1" o:insetmode="auto">');
-    sb.writeln('<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/>');
-    sb.writeln('<v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/>');
-    sb.writeln('<x:ClientData ObjectType="Note">'
-        '<x:MoveWithCells/><x:SizeWithCells/>'
-        '<x:AutoFill>False</x:AutoFill>'
-        '<x:Row>${c.rowIndex}</x:Row>'
-        '<x:Column>${c.colIndex}</x:Column>'
-        '</x:ClientData>');
-    sb.writeln('</v:shape>');
-  }
-  sb.writeln('</xml>');
-  return sb.toString();
+static String _buildVmlDrawingXml(List<_XlsxComment> comments) {
+final sb = StringBuffer();
+sb.writeln('<xml xmlns:v="urn:schemas-microsoft-com:vml" '
+'xmlns:o="urn:schemas-microsoft-com:office:office" '
+'xmlns:x="urn:schemas-microsoft-com:office:excel">');
+sb.writeln('<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>');
+sb.writeln('<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" '
+'path="m,l,21600r21600,l21600,xe">'
+'<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>');
+
+for (int i = 0; i < comments.length; i++) {
+final c = comments[i];
+final shapeId = 1025 + i;
+sb.writeln('<v:shape id="_x0000_s$shapeId" type="#_x0000_t202" '
+'style="position:absolute;width:140pt;height:48pt;z-index:${i + 1};visibility:hidden" '
+'fillcolor="#ffffe1" o:insetmode="auto">');
+sb.writeln('<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/>');
+sb.writeln('<v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"/>');
+sb.writeln('<x:ClientData ObjectType="Note">'
+'<x:MoveWithCells/><x:SizeWithCells/>'
+'<x:AutoFill>False</x:AutoFill>'
+'<x:Row>${c.rowIndex}</x:Row>'
+'<x:Column>${c.colIndex}</x:Column>'
+'</x:ClientData>');
+sb.writeln('</v:shape>');
+}
+sb.writeln('</xml>');
+return sb.toString();
 }
 
 static String createBackupJson({
-  required List<WorkEntry> entries,
-  required AppSettings settings,
+required List<WorkEntry> entries,
+required AppSettings settings,
 }) {
-  final payload = {
-    'app': 'shift_tracker',
-    'version': 1,
-    'createdAt': DateTime.now().toIso8601String(),
-    'settings': settings.toJson(),
-    'entries': entries.map((e) => e.toJson()).toList(),
-  };
-  return const JsonEncoder.withIndent('  ').convert(payload);
+final payload = {
+'app': 'shift_tracker',
+'version': 1,
+'createdAt': DateTime.now().toIso8601String(),
+'settings': settings.toJson(),
+'entries': entries.map((e) => e.toJson()).toList(),
+};
+return const JsonEncoder.withIndent('  ').convert(payload);
 }
 
 static Future<bool> shareTextFile({
-  required String fileName,
-  required String content,
-  required String mimeType,
+required String fileName,
+required String content,
+required String mimeType,
 }) async {
-  final ok = await _channel.invokeMethod<bool>('shareFile', {
-    'fileName': fileName,
-    'content': content,
-    'mimeType': mimeType,
-  });
-  return ok ?? false;
+final ok = await _channel.invokeMethod<bool>('shareFile', {
+'fileName': fileName,
+'content': content,
+'mimeType': mimeType,
+});
+return ok ?? false;
 }
 
 static Future<bool> shareZipFile({
-  required String fileName,
-  required Map<String, String> entries,
-  required String mimeType,
+required String fileName,
+required Map<String, String> entries,
+required String mimeType,
 }) async {
-  final ok = await _channel.invokeMethod<bool>('shareZipFile', {
-    'fileName': fileName,
-    'entries': entries,
-    'mimeType': mimeType,
-  });
-  return ok ?? false;
+final ok = await _channel.invokeMethod<bool>('shareZipFile', {
+'fileName': fileName,
+'entries': entries,
+'mimeType': mimeType,
+});
+return ok ?? false;
 }
 
 static Future<String?> pickTextFile() async {

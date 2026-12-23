@@ -52,7 +52,10 @@ class _ShiftTrackerAppState extends State<ShiftTrackerApp> {
       debugShowCheckedModeBanner: false,
       themeMode: _settings.themeMode,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: Brightness.light),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.blue,
+          brightness: Brightness.light,
+        ),
         scaffoldBackgroundColor: Colors.white,
         useMaterial3: true,
       ),
@@ -105,9 +108,9 @@ late List<WorkEntry> _entries;
 
 final Map<int, List<WorkEntry>> _dayEntriesCache = {};
 final Map<int, List<WorkEntry>> _monthEntriesCache = {};
-
 bool _showExitHint = false;
 Timer? _exitHintTimer;
+
 final List<String> _monthNames = [
 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
@@ -174,7 +177,9 @@ widget.settings
 ..regularTpl1 = loaded.regularTpl1
 ..regularTpl2 = loaded.regularTpl2
 ..overtimeTpl1 = loaded.overtimeTpl1
-..overtimeTpl2 = loaded.overtimeTpl2;
+..overtimeTpl2 = loaded.overtimeTpl2
+..payoutCat1 = loaded.payoutCat1
+..payoutCat2 = loaded.payoutCat2;
 widget.onSettingsChanged();
 }
 
@@ -188,10 +193,10 @@ restoredEntries.add(WorkEntry.fromJson(item));
 }
 
 setState(() {
-  _entries
-    ..clear()
-    ..addAll(restoredEntries);
-  _rebuildCache();
+_entries
+..clear()
+..addAll(restoredEntries);
+_rebuildCache();
 });
 await StorageService.saveEntries(_entries);
 }
@@ -219,7 +224,6 @@ _rebuildCache();
 });
 }
 }
-
 int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
 int _monthKey(int year, int month) => year * 100 + month;
 
@@ -237,6 +241,7 @@ for (final list in _dayEntriesCache.values) {
 list.sort(compareDayEntries);
 }
 }
+
 DateTime _monthForPage(int page) {
 return DateTime(_baseMonth.year, _baseMonth.month + (page - _initialPage));
 }
@@ -332,7 +337,6 @@ child: child,
 },
 ),
 );
-
 if (result != null) {
 final List<WorkEntry> newEntries = result['entries'];
 final String? replacedId = result['replacedId'];
@@ -348,20 +352,21 @@ _entries.addAll(newEntries);
 _rebuildCache();
 
 if (savedType == EntryType.regularShift && savedHours != null && savedRate != null) {
-  widget.settings.lastRegularHours = savedHours;
-  widget.settings.lastRegularRate = savedRate;
-  widget.settings.lastOvertimeRate = savedRate;
-  widget.onSettingsChanged();
+widget.settings.lastRegularHours = savedHours;
+widget.settings.lastRegularRate = savedRate;
+widget.settings.lastOvertimeRate = savedRate;
+widget.onSettingsChanged();
 } else if (savedType == EntryType.overtimeShift && savedHours != null && savedRate != null) {
-  widget.settings.lastOvertimeHours = savedHours;
-  widget.settings.lastRegularRate = savedRate;
-  widget.settings.lastOvertimeRate = savedRate;
-  widget.onSettingsChanged();
+widget.settings.lastOvertimeHours = savedHours;
+widget.settings.lastRegularRate = savedRate;
+widget.settings.lastOvertimeRate = savedRate;
+widget.onSettingsChanged();
 }
 });
 await StorageService.saveEntries(_entries);
 }
 }
+
 void _onTrashPressed(WorkEntry item) async {
 final idx = _entries.indexWhere((e) => e.id == item.id);
 if (idx == -1) return;
@@ -492,6 +497,30 @@ label: const Text('Добавить запись', style: TextStyle(fontSize: 15
 ),
 );
 }
+
+String _capitalizeFirst(String s) {
+final t = s.trim();
+if (t.isEmpty) return t;
+return t[0].toUpperCase() + t.substring(1);
+}
+
+String _lowercaseFirst(String s) {
+final t = s.trim();
+if (t.isEmpty) return t;
+return t[0].toLowerCase() + t.substring(1);
+}
+
+String? _resolvePayoutCategoryName(WorkEntry p) {
+final saved = p.payoutCategoryName?.trim();
+if (saved != null && saved.isNotEmpty) return saved;
+final cfg = widget.settings.getPayoutCategory(p.payoutCategoryId);
+final current = cfg?.name.trim();
+if (current != null && current.isNotEmpty) return current;
+if (p.payoutCategoryId == 'cat1') return 'Наличные';
+if (p.payoutCategoryId == 'cat2') return 'Премия';
+return null;
+}
+
 Widget _buildMonthPage(DateTime month, bool isDark) {
 final monthData = (_monthEntriesCache[_monthKey(month.year, month.month)] ?? const <WorkEntry>[])
 .where((e) => !e.isDisabled)
@@ -513,10 +542,64 @@ final double overtimeHours = overtimeShifts.fold(0, (sum, e) => sum + e.hours);
 
 final double totalEarned = regularSum + overtimeSum;
 final double totalHours = regularHours + overtimeHours;
-final double totalPaid = payouts.fold(0, (sum, e) => sum + e.amount);
+
+double totalPaid = 0;
+final Map<String, ({String title, bool exclude, double sum})> separateGroups = {};
+
+for (final p in payouts) {
+if (!p.payoutExcludeFromBalance) {
+totalPaid += p.amount;
+}
+if (p.payoutSeparateRow) {
+final rawTitle = _resolvePayoutCategoryName(p) ?? 'Категория';
+final normTitle = p.payoutExcludeFromBalance
+? _capitalizeFirst(rawTitle)
+: _lowercaseFirst(rawTitle);
+final key = '${normTitle}_${p.payoutExcludeFromBalance}';
+final prev = separateGroups[key];
+separateGroups[key] = (
+title: normTitle,
+exclude: p.payoutExcludeFromBalance,
+sum: (prev?.sum ?? 0) + p.amount,
+);
+}
+}
+
+final sortedGroups = separateGroups.values.where((g) => g.sum > 0).toList()
+..sort((a, b) {
+if (a.exclude == b.exclude) return 0;
+return a.exclude ? 1 : -1;
+});
+
 final double balance = totalEarned - totalPaid;
 final bool isFullyPaid = totalEarned > 0 && balance <= 0.001;
 final sym = widget.settings.currencySymbol;
+final greenColor = isDark ? Colors.green.shade400 : Colors.green.shade700;
+
+final List<Widget> extraCategoryRows = [];
+for (final grp in sortedGroups) {
+final lineText = grp.exclude
+? '${grp.title}: ${formatNumber(grp.sum)} $sym (отдельно)'
+: '- ${grp.title}: ${formatNumber(grp.sum)} $sym';
+extraCategoryRows.add(
+Padding(
+padding: const EdgeInsets.only(top: 2),
+child: Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+Text(
+lineText,
+style: TextStyle(
+color: greenColor,
+fontWeight: grp.exclude ? FontWeight.w600 : FontWeight.w500,
+fontSize: grp.exclude ? 13 : 12,
+),
+),
+],
+),
+),
+);
+}
 
 return Column(
 children: [
@@ -552,22 +635,27 @@ const SizedBox(height: 3),
 Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
-Text('Выплачено: ${formatNumber(totalPaid)} $sym',
+Text(
+'Выплачено: ${formatNumber(totalPaid)} $sym',
 style: TextStyle(
-color: isDark ? Colors.green.shade400 : Colors.green.shade700,
+color: greenColor,
 fontWeight: FontWeight.w600,
 fontSize: 13,
-)),
-Text('Остаток: ${formatNumber(balance)} $sym',
+),
+),
+Text(
+'Остаток: ${formatNumber(balance)} $sym',
 style: TextStyle(
 color: isFullyPaid
-? (isDark ? Colors.green.shade400 : Colors.green.shade700)
+? greenColor
 : (isDark ? Colors.grey.shade400 : Colors.grey.shade700),
 fontWeight: FontWeight.w600,
 fontSize: 13,
-)),
+),
+),
 ],
 ),
+...extraCategoryRows,
 ],
 ),
 ),
@@ -583,8 +671,10 @@ icon: const Icon(Icons.chevron_left, size: 22),
 padding: EdgeInsets.zero,
 onPressed: () => _animateToMonthOffset(-1),
 ),
-Text('${_monthNames[month.month - 1]} ${month.year}',
-style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+Text(
+'${_monthNames[month.month - 1]} ${month.year}',
+style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
 IconButton(
 icon: const Icon(Icons.chevron_right, size: 22),
 padding: EdgeInsets.zero,
@@ -637,6 +727,7 @@ itemBuilder: (entry) => _buildEntryTile(entry, isDark),
 ],
 );
 }
+
 Widget _buildWeekdayHeader() {
 final orderedDays = List.generate(7, (i) {
 final idx = (widget.settings.firstDayOfWeek - 1 + i) % 7;
@@ -742,14 +833,12 @@ subText: cellSubText,
 dotColors: dotColors,
 isSelected: isSelected,
 isDark: isDark,
-onSingleTap: () {
+onTapCell: () {
 if (!isSelected) {
 _selectedDateNotifier.value = cellDate;
-}
-},
-onDoubleTap: () {
-_selectedDateNotifier.value = cellDate;
+} else {
 _openEntryForm(targetDate: cellDate);
+}
 },
 );
 },
@@ -761,6 +850,7 @@ _openEntryForm(targetDate: cellDate);
 ),
 );
 }
+
 Widget _buildEntryTile(WorkEntry item, bool isDark) {
   String title;
   Color activeColor;
@@ -780,7 +870,8 @@ Widget _buildEntryTile(WorkEntry item, bool isDark) {
       subtitle = '${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
       break;
     case EntryType.payout:
-      title = 'Выплата зарплаты';
+      final catName = _resolvePayoutCategoryName(item);
+      title = catName != null ? 'Выплата (${_capitalizeFirst(catName)})' : 'Выплата зарплаты';
       activeColor = Colors.green;
       final accM = item.accountingMonth ?? item.date.month;
       final accY = item.accountingYear ?? item.date.year;
@@ -932,14 +1023,13 @@ class _AnimatedDayEntriesListState extends State<_AnimatedDayEntriesList> {
   }
 }
 
-class _FastDayCell extends StatefulWidget {
+class _FastDayCell extends StatelessWidget {
   final int dayNumber;
   final String subText;
   final List<Color> dotColors;
   final bool isSelected;
   final bool isDark;
-  final VoidCallback onSingleTap;
-  final VoidCallback onDoubleTap;
+  final VoidCallback onTapCell;
 
   const _FastDayCell({
     required this.dayNumber,
@@ -947,41 +1037,22 @@ class _FastDayCell extends StatefulWidget {
     required this.dotColors,
     required this.isSelected,
     required this.isDark,
-    required this.onSingleTap,
-    required this.onDoubleTap,
+    required this.onTapCell,
   });
 
   @override
-  State<_FastDayCell> createState() => _FastDayCellState();
-}
-
-class _FastDayCellState extends State<_FastDayCell> {
-  int _lastDownMs = 0;
-
-  void _handlePointerDown(PointerDownEvent event) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastDownMs < 300) {
-      _lastDownMs = 0;
-      widget.onDoubleTap();
-    } else {
-      _lastDownMs = now;
-      widget.onSingleTap();
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final bgColor = widget.isSelected
-        ? (widget.isDark ? Colors.blue.withValues(alpha: 0.25) : Colors.blue.shade100)
-        : (widget.isDark ? const Color(0xFF1A1E24) : Colors.grey.shade100);
+    final bgColor = isSelected
+        ? (isDark ? Colors.blue.withValues(alpha: 0.25) : Colors.blue.shade100)
+        : (isDark ? const Color(0xFF1A1E24) : Colors.grey.shade100);
 
-    final borderColor = widget.isSelected
+    final borderColor = isSelected
         ? Colors.blue
-        : (widget.isDark ? Colors.grey.shade800 : Colors.grey.shade300);
+        : (isDark ? Colors.grey.shade800 : Colors.grey.shade300);
 
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: _handlePointerDown,
+      onPointerDown: (_) => onTapCell(),
       child: Container(
         height: 46,
         margin: const EdgeInsets.all(1.5),
@@ -990,40 +1061,40 @@ class _FastDayCellState extends State<_FastDayCell> {
           borderRadius: BorderRadius.circular(7),
           border: Border.all(
             color: borderColor,
-            width: widget.isSelected ? 1.8 : 0.8,
+            width: isSelected ? 1.8 : 0.8,
           ),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              '${widget.dayNumber}',
+              '$dayNumber',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 12,
-                color: widget.isDark ? Colors.white : Colors.black87,
+                color: isDark ? Colors.white : Colors.black87,
               ),
             ),
-            if (widget.subText.isNotEmpty)
+            if (subText.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 1),
                 child: Text(
-                  widget.subText,
+                  subText,
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.clip,
                   style: TextStyle(
                     fontSize: 8.5,
-                    color: widget.isDark ? Colors.grey.shade300 : Colors.black87,
+                    color: isDark ? Colors.grey.shade300 : Colors.black87,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-            if (widget.dotColors.isNotEmpty) ...[
+            if (dotColors.isNotEmpty) ...[
               const SizedBox(height: 1.5),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                children: widget.dotColors.take(6).map((c) {
+                children: dotColors.take(6).map((c) {
                   return Container(
                     margin: const EdgeInsets.symmetric(horizontal: 0.8),
                     width: 4.5,

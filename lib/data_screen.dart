@@ -9,6 +9,7 @@ class _MonthStats {
   double regPay = 0;
   double otPay = 0;
   double payouts = 0;
+  double extraActivity = 0;
   final Set<int> workDays = {};
 
   _MonthStats(this.month);
@@ -16,7 +17,8 @@ class _MonthStats {
   int get shiftDays => workDays.length;
   double get totalHours => regHours + otHours;
   double get totalPay => regPay + otPay;
-  bool get hasActivity => totalHours > 0 || totalPay > 0 || payouts > 0;
+  bool get hasActivity =>
+      totalHours > 0 || totalPay > 0 || payouts > 0 || extraActivity > 0;
 }
 
 class DataTab extends StatefulWidget {
@@ -69,32 +71,48 @@ String _fmtHours(double h) {
 return h == h.roundToDouble() ? '${h.toInt()} ч' : '${h.toStringAsFixed(1)} ч';
 }
 
+String _resolvePayoutCategoryName(WorkEntry p) {
+final saved = p.payoutCategoryName?.trim();
+if (saved != null && saved.isNotEmpty) return saved;
+final cfg = widget.settings.getPayoutCategory(p.payoutCategoryId);
+final current = cfg?.name.trim();
+if (current != null && current.isNotEmpty) return current;
+if (p.payoutCategoryId == 'cat1') return 'Наличные';
+if (p.payoutCategoryId == 'cat2') return 'Премия';
+return 'Категория';
+}
+
 List<_MonthStats> _calculateYearStats() {
-  final months = List.generate(12, (i) => _MonthStats(i + 1));
+final months = List.generate(12, (i) => _MonthStats(i + 1));
 
-  for (final e in widget.entries) {
-    if (e.isDisabled) continue;
-    if (e.type == EntryType.payout) {
-      final targetYear = e.accountingYear ?? e.date.year;
-      if (targetYear == _year) {
-        final targetMonth = (e.accountingMonth ?? e.date.month).clamp(1, 12);
-        months[targetMonth - 1].payouts += e.amount;
-      }
-    } else if (e.date.year == _year) {
-      final m = months[e.date.month - 1];
-      if (e.type == EntryType.regularShift) {
-        m.regHours += e.hours;
-        m.regPay += e.amount;
-        m.workDays.add(e.date.day);
-      } else if (e.type == EntryType.overtimeShift) {
-        m.otHours += e.hours;
-        m.otPay += e.amount;
-        m.workDays.add(e.date.day);
-      }
-    }
-  }
+for (final e in widget.entries) {
+if (e.isDisabled) continue;
+if (e.type == EntryType.payout) {
+final targetYear = e.accountingYear ?? e.date.year;
+if (targetYear == _year) {
+final targetMonth = (e.accountingMonth ?? e.date.month).clamp(1, 12);
+final m = months[targetMonth - 1];
+if (!e.payoutExcludeFromBalance) {
+m.payouts += e.amount;
+} else {
+m.extraActivity += e.amount;
+}
+}
+} else if (e.date.year == _year) {
+final m = months[e.date.month - 1];
+if (e.type == EntryType.regularShift) {
+m.regHours += e.hours;
+m.regPay += e.amount;
+m.workDays.add(e.date.day);
+} else if (e.type == EntryType.overtimeShift) {
+m.otHours += e.hours;
+m.otPay += e.amount;
+m.workDays.add(e.date.day);
+}
+}
+}
 
-  return months;
+return months;
 }
 
 void _openExcelSheet() {
@@ -123,15 +141,32 @@ if (mounted) setState(() {});
 },
 );
 }
+
 @override
 Widget build(BuildContext context) {
 super.build(context);
 final cs = Theme.of(context).colorScheme;
 final months = _calculateYearStats();
 
-double yearRegH = 0, yearOtH = 0, yearRegPay = 0, yearOtPay = 0, yearPayouts = 0;
+double yearRegH = 0, yearOtH = 0, yearRegPay = 0, yearOtPay = 0;
+double yearPayouts = 0;
 int activeMonths = 0, totalDays = 0;
 double maxMonthPay = 0;
+
+final Map<String, ({String title, bool exclude, double sum})> yearSeparateGroups = {};
+for (final e in widget.entries) {
+if (e.isDisabled || e.type != EntryType.payout || !e.payoutSeparateRow) continue;
+final targetYear = e.accountingYear ?? e.date.year;
+if (targetYear != _year) continue;
+final title = _resolvePayoutCategoryName(e);
+final key = '${title}_${e.payoutExcludeFromBalance}';
+final prev = yearSeparateGroups[key];
+yearSeparateGroups[key] = (
+title: title,
+exclude: e.payoutExcludeFromBalance,
+sum: (prev?.sum ?? 0) + e.amount,
+);
+}
 
 for (final m in months) {
 yearRegH += m.regHours;
@@ -148,6 +183,14 @@ final yearTotalPay = yearRegPay + yearOtPay;
 final yearBalance = yearTotalPay - yearPayouts;
 final avgMonthPay = activeMonths > 0 ? yearTotalPay / activeMonths : 0.0;
 final avgDayPay = totalDays > 0 ? yearTotalPay / totalDays : 0.0;
+
+final List<Widget> extraYearCatRows = [];
+for (final grp in yearSeparateGroups.values) {
+if (grp.sum <= 0) continue;
+final prefix = grp.exclude ? '' : 'в т.ч. ';
+extraYearCatRows.add(const SizedBox(height: 6));
+extraYearCatRows.add(_statRow('$prefix${grp.title}', _fmtMoney(grp.sum), Colors.green));
+}
 
 return ListView(
 padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
@@ -189,6 +232,7 @@ style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
 ),
 ],
 ),
+
 const SizedBox(height: 14),
 Row(
 mainAxisAlignment: MainAxisAlignment.center,
@@ -231,336 +275,336 @@ const Divider(height: 20),
 _statRow('Итого за год (${_fmtHours(yearRegH + yearOtH)})', _fmtMoney(yearTotalPay), cs.onSurface, bold: true),
 const SizedBox(height: 6),
 _statRow('Выплачено', _fmtMoney(yearPayouts), Colors.green),
+...extraYearCatRows,
 const SizedBox(height: 6),
 _statRow('Остаток за год', _fmtMoney(yearBalance), yearBalance >= 0 ? cs.primary : cs.error, bold: true),
 const Divider(height: 20),
-  _statRow('Рабочих дней', '$totalDays дн.', cs.onSurfaceVariant),
-  const SizedBox(height: 6),
-  _statRow('Средний доход в день', _fmtMoney(avgDayPay), cs.onSurfaceVariant),
+_statRow('Рабочих дней', '$totalDays дн.', cs.onSurfaceVariant),
+const SizedBox(height: 6),
+_statRow('Средний доход в день', _fmtMoney(avgDayPay), cs.onSurfaceVariant),
 ],
 ),
 ),
-  const SizedBox(height: 16),
-  Builder(
-    builder: (context) {
-      const double maxBarArea = 92.0;
-      const double bottomLabelsHeight = 20.0; // высота текста месяца + отступ 6
-
-      double barHeightFor(_MonthStats m) {
-        if (maxMonthPay <= 0 || m.totalPay <= 0) return 0.0;
-        final regH = m.regPay > 0
-            ? (maxBarArea * (m.regPay / maxMonthPay)).clamp(3.0, maxBarArea)
-            : 0.0;
-        final otH = m.otPay > 0
-            ? (maxBarArea * (m.otPay / maxMonthPay)).clamp(3.0, maxBarArea)
-            : 0.0;
-        return (regH + otH).clamp(0.0, maxBarArea);
-      }
-
-      final activeList = months.where((m) => m.totalPay > 0).toList();
-      _MonthStats? maxMonth;
-      _MonthStats? secondMonth;
-
-      if (activeList.isNotEmpty) {
-        activeList.sort((a, b) => b.totalPay.compareTo(a.totalPay));
-        maxMonth = activeList.first;
-
-        if (activeList.length > 1) {
-          // Ищем месяц, ближайший к среднему за год
-          _MonthStats bestAvg = activeList[1];
-          double bestDiff = (bestAvg.totalPay - avgMonthPay).abs();
-          for (final candidate in activeList.skip(1)) {
-            final diff = (candidate.totalPay - avgMonthPay).abs();
-            if (diff < bestDiff) {
-              bestDiff = diff;
-              bestAvg = candidate;
-            }
-          }
-          secondMonth = bestAvg;
-
-          // Если средний месяц загораживает максимальный (< 18 px), берём следующий более низкий
-          final maxH = barHeightFor(maxMonth);
-          if ((maxH - barHeightFor(secondMonth)).abs() < 18.0) {
-            for (final lower in activeList.skip(1)) {
-              if ((maxH - barHeightFor(lower)).abs() >= 18.0) {
-                secondMonth = lower;
-                break;
-              }
-            }
-          }
-        }
-      }
-
-      final maxLineBottom =
-      maxMonth != null ? bottomLabelsHeight + barHeightFor(maxMonth) : 0.0;
-      final secondLineBottom =
-      secondMonth != null ? bottomLabelsHeight + barHeightFor(secondMonth) : 0.0;
-
-      return Container(
-        padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(left: 4, bottom: 14),
-              child: Text('Доход по месяцам', style: TextStyle(fontWeight: FontWeight.w600)),
-            ),
-            SizedBox(
-              height: 132,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  if (maxMonth != null)
-                    Positioned(
-                      bottom: maxLineBottom,
-                      left: 0,
-                      right: 0,
-                      child: _chartGuideLine(
-                        label: 'макс. ${_fmtMoney(maxMonth.totalPay)}',
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.35),
-                        textColor: cs.onSurfaceVariant.withValues(alpha: 0.8),
-                      ),
-                    ),
-                  if (secondMonth != null &&
-                      (maxLineBottom - secondLineBottom).abs() >= 16.0)
-                    Positioned(
-                      bottom: secondLineBottom,
-                      left: 0,
-                      right: 0,
-                      child: _chartGuideLine(
-                        label: _fmtMoney(secondMonth.totalPay),
-                        color: cs.primary.withValues(alpha: 0.4),
-                        textColor: cs.primary.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: List.generate(12, (i) {
-                      final m = months[i];
-                      final regH = m.regPay > 0
-                          ? (maxBarArea * (m.regPay / maxMonthPay)).clamp(3.0, maxBarArea)
-                          : 0.0;
-                      final otH = m.otPay > 0
-                          ? (maxBarArea * (m.otPay / maxMonthPay)).clamp(3.0, maxBarArea)
-                          : 0.0;
-                      return Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Container(
-                              width: 14,
-                              height: otH,
-                              decoration: const BoxDecoration(
-                                color: Colors.orange,
-                                borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
-                              ),
-                            ),
-                            Container(
-                              width: 14,
-                              height: regH,
-                              decoration: BoxDecoration(
-                                color: Colors.blue,
-                                borderRadius: BorderRadius.vertical(
-                                  top: otH == 0 ? const Radius.circular(4) : Radius.zero,
-                                  bottom: const Radius.circular(4),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            SizedBox(
-                              height: 14,
-                              child: Text(_shortMonths[i], style: const TextStyle(fontSize: 11)),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    },
-  ),
-
 const SizedBox(height: 16),
-...months.map((m) {
-return Padding(
-padding: const EdgeInsets.only(bottom: 8),
-child: InkWell(
-borderRadius: BorderRadius.circular(20),
-onTap: widget.onSelectMonth == null
-? null
-: () async {
-await widget.onSelectMonth!(DateTime(_year, m.month, 1));
-if (mounted) setState(() {});
-},
-child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+Builder(
+builder: (context) {
+const double maxBarArea = 92.0;
+const double bottomLabelsHeight = 20.0;
+
+double barHeightFor(_MonthStats m) {
+if (maxMonthPay <= 0 || m.totalPay <= 0) return 0.0;
+final regH = m.regPay > 0
+? (maxBarArea * (m.regPay / maxMonthPay)).clamp(3.0, maxBarArea)
+: 0.0;
+final otH = m.otPay > 0
+? (maxBarArea * (m.otPay / maxMonthPay)).clamp(3.0, maxBarArea)
+: 0.0;
+return (regH + otH).clamp(0.0, maxBarArea);
+}
+
+final activeList = months.where((m) => m.totalPay > 0).toList();
+_MonthStats? maxMonth;
+_MonthStats? secondMonth;
+
+if (activeList.isNotEmpty) {
+activeList.sort((a, b) => b.totalPay.compareTo(a.totalPay));
+maxMonth = activeList.first;
+
+if (activeList.length > 1) {
+_MonthStats bestAvg = activeList[1];
+double bestDiff = (bestAvg.totalPay - avgMonthPay).abs();
+for (final candidate in activeList.skip(1)) {
+final diff = (candidate.totalPay - avgMonthPay).abs();
+if (diff < bestDiff) {
+bestDiff = diff;
+bestAvg = candidate;
+}
+}
+secondMonth = bestAvg;
+
+final maxH = barHeightFor(maxMonth);
+if ((maxH - barHeightFor(secondMonth)).abs() < 18.0) {
+for (final lower in activeList.skip(1)) {
+if ((maxH - barHeightFor(lower)).abs() >= 18.0) {
+secondMonth = lower;
+break;
+}
+}
+}
+}
+}
+
+final maxLineBottom =
+maxMonth != null ? bottomLabelsHeight + barHeightFor(maxMonth) : 0.0;
+final secondLineBottom =
+secondMonth != null ? bottomLabelsHeight + barHeightFor(secondMonth) : 0.0;
+
+return Container(
+padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
 decoration: BoxDecoration(
-color: m.hasActivity
-? cs.surfaceContainerLow
-: cs.surfaceContainerLow.withValues(alpha: 0.45),
-borderRadius: BorderRadius.circular(20),
-border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
+color: cs.surfaceContainerLow,
+borderRadius: BorderRadius.circular(24),
+border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
 ),
-child: Row(
-children: [
-Expanded(
 child: Column(
 crossAxisAlignment: CrossAxisAlignment.start,
 children: [
-Text(
-_monthNames[m.month - 1],
-style: TextStyle(
-fontWeight: FontWeight.w600,
-color: m.hasActivity ? cs.onSurface : cs.onSurfaceVariant,
+const Padding(
+padding: EdgeInsets.only(left: 4, bottom: 14),
+child: Text('Доход по месяцам', style: TextStyle(fontWeight: FontWeight.w600)),
 ),
-),
-  if (m.hasActivity)
-    Text(
-      m.shiftDays > 0
-          ? '${_fmtHours(m.totalHours)}  •  ${m.shiftDays} дн.  •  ${_fmtMoney(m.totalPay / m.shiftDays)}/дн.'
-          : '${_fmtHours(m.totalHours)}  •  ${m.shiftDays} дн.',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-    ),
-],
-),
-),
-if (m.totalPay > 0)
-Column(
-crossAxisAlignment: CrossAxisAlignment.end,
+SizedBox(
+height: 132,
+child: Stack(
+clipBehavior: Clip.none,
 children: [
-Text(
-_fmtMoney(m.totalPay),
-style: TextStyle(
-fontSize: 15,
-fontWeight: FontWeight.bold,
-color: cs.onSurface,
+if (maxMonth != null)
+Positioned(
+bottom: maxLineBottom,
+left: 0,
+right: 0,
+child: _chartGuideLine(
+label: 'макс. ${_fmtMoney(maxMonth.totalPay)}',
+color: cs.onSurfaceVariant.withValues(alpha: 0.35),
+textColor: cs.onSurfaceVariant.withValues(alpha: 0.8),
 ),
 ),
-const SizedBox(height: 2),
+if (secondMonth != null &&
+(maxLineBottom - secondLineBottom).abs() >= 16.0)
+Positioned(
+bottom: secondLineBottom,
+left: 0,
+right: 0,
+child: _chartGuideLine(
+label: _fmtMoney(secondMonth.totalPay),
+color: cs.primary.withValues(alpha: 0.4),
+textColor: cs.primary.withValues(alpha: 0.85),
+),
+),
 Row(
-mainAxisSize: MainAxisSize.min,
+crossAxisAlignment: CrossAxisAlignment.end,
+children: List.generate(12, (i) {
+final m = months[i];
+final regH = m.regPay > 0
+? (maxBarArea * (m.regPay / maxMonthPay)).clamp(3.0, maxBarArea)
+: 0.0;
+final otH = m.otPay > 0
+? (maxBarArea * (m.otPay / maxMonthPay)).clamp(3.0, maxBarArea)
+: 0.0;
+return Expanded(
+child: Column(
+mainAxisAlignment: MainAxisAlignment.end,
 children: [
-Text(
-_fmtMoney(m.regPay),
-style: const TextStyle(
-fontSize: 11.5,
-fontWeight: FontWeight.w500,
-color: Colors.blue,
-),
-),
-if (m.otPay > 0) ...[
-Text(
-'  •  ',
-style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-),
-Text(
-_fmtMoney(m.otPay),
-style: const TextStyle(
-fontSize: 11.5,
-fontWeight: FontWeight.w500,
+Container(
+width: 14,
+height: otH,
+decoration: const BoxDecoration(
 color: Colors.orange,
+borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
 ),
+),
+Container(
+width: 14,
+height: regH,
+decoration: BoxDecoration(
+color: Colors.blue,
+borderRadius: BorderRadius.vertical(
+top: otH == 0 ? const Radius.circular(4) : Radius.zero,
+bottom: const Radius.circular(4),
+),
+),
+),
+const SizedBox(height: 6),
+SizedBox(
+height: 14,
+child: Text(_shortMonths[i], style: const TextStyle(fontSize: 11)),
 ),
 ],
-],
-),
-],
-)
-else
-Text(
-'—',
-style: TextStyle(
-fontWeight: FontWeight.bold,
-color: cs.onSurfaceVariant,
-),
-),
-],
-),
-),
 ),
 );
 }),
+),
+],
+),
+),
+],
+),
+);
+},
+),
 const SizedBox(height: 16),
-OutlinedButton.icon(
-onPressed: widget.onOpenClearDates,
-style: OutlinedButton.styleFrom(
-foregroundColor: Colors.red,
-side: BorderSide(color: Colors.red.withValues(alpha: 0.6)),
-padding: const EdgeInsets.symmetric(vertical: 14),
-shape: RoundedRectangleBorder(
-borderRadius: BorderRadius.circular(20),
-),
-),
-icon: const Icon(Icons.delete_sweep_outlined),
-label: const Text(
-'Очистить смены по дням',
-style: TextStyle(fontWeight: FontWeight.w600),
-),
-),
+
+  ...months.map((m) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: widget.onSelectMonth == null
+            ? null
+            : () async {
+          await widget.onSelectMonth!(DateTime(_year, m.month, 1));
+          if (mounted) setState(() {});
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          decoration: BoxDecoration(
+            color: m.hasActivity
+                ? cs.surfaceContainerLow
+                : cs.surfaceContainerLow.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _monthNames[m.month - 1],
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: m.hasActivity ? cs.onSurface : cs.onSurfaceVariant,
+                      ),
+                    ),
+                    if (m.hasActivity)
+                      Text(
+                        m.shiftDays > 0
+                            ? '${_fmtHours(m.totalHours)}  •  ${m.shiftDays} дн.  •  ${_fmtMoney(m.totalPay / m.shiftDays)}/дн.'
+                            : '${_fmtHours(m.totalHours)}  •  ${m.shiftDays} дн.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+              if (m.totalPay > 0)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      _fmtMoney(m.totalPay),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _fmtMoney(m.regPay),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.blue,
+                          ),
+                        ),
+                        if (m.otPay > 0) ...[
+                          Text(
+                            '  •  ',
+                            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                          ),
+                          Text(
+                            _fmtMoney(m.otPay),
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.orange,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                )
+              else
+                Text(
+                  '—',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }),
+  const SizedBox(height: 16),
+  OutlinedButton.icon(
+    onPressed: widget.onOpenClearDates,
+    style: OutlinedButton.styleFrom(
+      foregroundColor: Colors.red,
+      side: BorderSide(color: Colors.red.withValues(alpha: 0.6)),
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+    ),
+    icon: const Icon(Icons.delete_sweep_outlined),
+    label: const Text(
+      'Очистить смены по дням',
+      style: TextStyle(fontWeight: FontWeight.w600),
+    ),
+  ),
 ],
 );
 }
 
 Widget _chartGuideLine({
-required String label,
-required Color color,
-required Color textColor,
+  required String label,
+  required Color color,
+  required Color textColor,
 }) {
-return Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-mainAxisSize: MainAxisSize.min,
-children: [
-Padding(
-padding: const EdgeInsets.only(left: 2, bottom: 1),
-child: Text(
-label,
-style: TextStyle(
-fontSize: 10,
-fontWeight: FontWeight.w600,
-color: textColor,
-),
-),
-),
-Container(
-height: 1,
-color: color,
-),
-],
-);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 2, bottom: 1),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: textColor,
+          ),
+        ),
+      ),
+      Container(
+        height: 1,
+        color: color,
+      ),
+    ],
+  );
 }
 
 Widget _statRow(String label, String value, Color valueColor, {bool bold = false}) {
-return Row(
-mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: [
-Flexible(
-child: Text(
-label,
-overflow: TextOverflow.ellipsis,
-style: TextStyle(fontWeight: bold ? FontWeight.w600 : FontWeight.normal),
-),
-),
-  const SizedBox(width: 8),
-  Text(
-    value,
-    style: TextStyle(
-      color: valueColor,
-      fontWeight: bold ? FontWeight.bold : FontWeight.w600,
-    ),
-  ),
-],
-);
+  return Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      Flexible(
+        child: Text(
+          label,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontWeight: bold ? FontWeight.w600 : FontWeight.normal),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Text(
+        value,
+        style: TextStyle(
+          color: valueColor,
+          fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+        ),
+      ),
+    ],
+  );
 }
 }
+
