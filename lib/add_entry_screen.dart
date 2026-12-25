@@ -948,19 +948,25 @@ final sym = widget.settings.currencySymbol;
 final activeColor = _activeColorForType(_selectedType);
 
 return GestureDetector(
-behavior: HitTestBehavior.translucent,
-onHorizontalDragEnd: (details) {
-final dx = details.primaryVelocity ?? 0;
-if (dx.abs() < 150) return;
-final values = EntryType.values;
-final currentIndex = values.indexOf(_selectedType);
-if (dx < 0 && currentIndex < values.length - 1) {
-_onTypeChanged(values[currentIndex + 1]);
-} else if (dx > 0 && currentIndex > 0) {
-_onTypeChanged(values[currentIndex - 1]);
-}
-},
-child: Scaffold(
+  behavior: HitTestBehavior.translucent,
+  onHorizontalDragEnd: (details) {
+    final dx = details.primaryVelocity ?? 0;
+    if (dx.abs() < 150) return;
+    final values = EntryType.values;
+    final currentIndex = values.indexOf(_selectedType);
+    if (dx < 0 && currentIndex < values.length - 1) {
+      _onTypeChanged(values[currentIndex + 1]);
+    } else if (dx > 0 && currentIndex > 0) {
+      _onTypeChanged(values[currentIndex - 1]);
+    }
+  },
+  onVerticalDragEnd: (details) {
+    final dy = details.primaryVelocity ?? 0;
+    if (dy < -320) {
+      Navigator.maybePop(context);
+    }
+  },
+  child: Scaffold(
 resizeToAvoidBottomInset: false,
 appBar: AppBar(
 toolbarHeight: 42,

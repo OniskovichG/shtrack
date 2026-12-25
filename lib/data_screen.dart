@@ -201,8 +201,9 @@ _statRow('в т.ч. ${grp.title}', _fmtMoney(grp.sum), Colors.green));
 }
 
 return ListView(
-padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-children: [
+  physics: const ClampingScrollPhysics(),
+  padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+  children: [
 Row(
 children: [
 Expanded(

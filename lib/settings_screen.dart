@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'models.dart';
 import 'data_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
+  final PageController? pageController;
+  final PageController? verticalPageController;
+  final VoidCallback? onSettingsChanged;
+  final VoidCallback? onReturnToHome;
   final AppSettings settings;
   final List<WorkEntry> entries;
   final Map<int, List<WorkEntry>> dayEntriesCache;
@@ -12,6 +17,10 @@ class SettingsScreen extends StatefulWidget {
 
   const SettingsScreen({
     super.key,
+    this.pageController,
+    this.verticalPageController,
+    this.onSettingsChanged,
+    this.onReturnToHome,
     required this.settings,
     required this.entries,
     required this.dayEntriesCache,
@@ -49,17 +58,20 @@ final List<({String id, bool enabled, TextEditingController ctrl})> _catItems = 
 bool _advancedExpanded = false;
 late final AnimationController _advancedCtrl;
 late final Animation<double> _advancedCurve;
-bool _popped = false;
 late final PageController _pageController;
+late final bool _ownsPageController;
 late final ScrollController _settingsScrollController;
 final GlobalKey _advancedBlockKey = GlobalKey();
+bool _topTabStartedAtBottom = true;
+Drag? _verticalDrag;
 
 final List<String> _shortDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 @override
 void initState() {
 super.initState();
-_pageController = PageController(initialPage: 0);
+_ownsPageController = widget.pageController == null;
+_pageController = widget.pageController ?? PageController(initialPage: 1);
 _settingsScrollController = ScrollController();
 _advancedCtrl = AnimationController(
 vsync: this,
@@ -133,7 +145,9 @@ _loadCategoriesFromSettings(s);
 void dispose() {
 _advancedCtrl.removeListener(_onAdvancedTick);
 _advancedCtrl.dispose();
+if (_ownsPageController) {
 _pageController.dispose();
+}
 _settingsScrollController.dispose();
 _customSymbolCtrl.dispose();
 _customNameCtrl.dispose();
@@ -180,7 +194,6 @@ double _parseNum(TextEditingController ctrl, double fallback) {
 final v = double.tryParse(ctrl.text.replaceAll(',', '.'));
 return (v != null && v > 0) ? v : fallback;
 }
-
 void _applyValues() {
 final s = widget.settings;
 s.themeMode = _themeMode;
@@ -217,11 +230,15 @@ name: trimmed.isNotEmpty ? trimmed : fallback,
 );
 });
 }
+
 void _saveAndPop() {
-if (_popped) return;
-_popped = true;
 _applyValues();
-Navigator.pop(context, true);
+widget.onSettingsChanged?.call();
+if (widget.onReturnToHome != null) {
+widget.onReturnToHome!();
+} else {
+Navigator.maybePop(context, true);
+}
 }
 
 void _showCategoryInfoDialog() {
@@ -276,9 +293,9 @@ child: const Text('Понятно'),
 ),
 );
 }
-
 void _openClearDatesScreen() async {
 _applyValues();
+widget.onSettingsChanged?.call();
 final filterResult = await Navigator.push<ClearFilterResult>(
 context,
 MaterialPageRoute(
@@ -316,6 +333,7 @@ padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 6, verti
 visualDensity: VisualDensity.compact,
 );
 }
+
 Widget _buildWeekDayBar(bool isDark) {
 final borderColor = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
 final selectedBg = Theme.of(context).colorScheme.secondaryContainer;
@@ -367,7 +385,6 @@ color: isSelected
 ),
 );
 }
-
 Widget _buildTemplateEditor({
 required bool enabled,
 required ValueChanged<bool> onToggle,
@@ -449,110 +466,111 @@ disabledBorder: capsuleBorder(borderColor),
 ),
 );
 }
+
 Widget _buildPayoutCategoryRow(int index) {
-  final item = _catItems[index];
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final borderColor = item.enabled
-      ? Colors.green.withValues(alpha: 0.75)
-      : Colors.green.withValues(alpha: 0.3);
+final item = _catItems[index];
+final isDark = Theme.of(context).brightness == Brightness.dark;
+final borderColor = item.enabled
+? Colors.green.withValues(alpha: 0.75)
+: Colors.green.withValues(alpha: 0.3);
 
-  final hint = index == 0
-      ? 'Напр. Наличные'
-      : (index == 1 ? 'Напр. Премия' : 'Название категории');
+final hint = index == 0
+? 'Напр. Наличные'
+: (index == 1 ? 'Напр. Премия' : 'Название категории');
 
-  OutlineInputBorder capsuleBorder(Color color, [double width = 1.4]) =>
-      OutlineInputBorder(
-        borderRadius: BorderRadius.circular(20),
-        borderSide: BorderSide(color: color, width: width),
-      );
+OutlineInputBorder capsuleBorder(Color color, [double width = 1.4]) =>
+OutlineInputBorder(
+borderRadius: BorderRadius.circular(20),
+borderSide: BorderSide(color: color, width: width),
+);
 
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 42,
-          height: 34,
-          child: Transform.scale(
-            scale: 0.82,
-            alignment: Alignment.centerLeft,
-            child: Switch(
-              value: item.enabled,
-              onChanged: (v) {
-                setState(() {
-                  _catItems[index] = (
-                  id: item.id,
-                  enabled: v,
-                  ctrl: item.ctrl,
-                  );
-                });
-              },
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: SizedBox(
-            height: 34,
-            child: TextField(
-              controller: item.ctrl,
-              enabled: item.enabled,
-              scrollPadding: const EdgeInsets.only(bottom: 64),
-              onTap: () {
-                Future.delayed(const Duration(milliseconds: 320), () {
-                  if (!mounted || !_settingsScrollController.hasClients) return;
-                  _settingsScrollController.jumpTo(
-                    _settingsScrollController.position.maxScrollExtent,
-                  );
-                });
-              },
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: item.enabled ? FontWeight.w600 : FontWeight.normal,
-                color: item.enabled
-                    ? (isDark ? Colors.white : Colors.black87)
-                    : null,
-              ),
-              decoration: InputDecoration(
-                hintText: hint,
-                hintStyle: TextStyle(
-                  fontSize: 13,
-                  color: (isDark ? Colors.grey.shade400 : Colors.grey.shade600)
-                      .withValues(alpha: 0.7),
-                ),
-                isDense: true,
-                contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                enabledBorder: capsuleBorder(borderColor),
-                focusedBorder: capsuleBorder(Colors.green, 1.8),
-                disabledBorder: capsuleBorder(borderColor),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        IconButton(
-          icon: Icon(
-            Icons.delete_outline,
-            size: 20,
-            color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
-          ),
-          style: IconButton.styleFrom(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(32, 32),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          onPressed: () {
-            setState(() {
-              item.ctrl.dispose();
-              _catItems.removeAt(index);
-            });
-          },
-        ),
-      ],
-    ),
-  );
+return Padding(
+padding: const EdgeInsets.only(bottom: 10),
+child: Row(
+children: [
+SizedBox(
+width: 42,
+height: 34,
+child: Transform.scale(
+scale: 0.82,
+alignment: Alignment.centerLeft,
+child: Switch(
+value: item.enabled,
+onChanged: (v) {
+setState(() {
+_catItems[index] = (
+id: item.id,
+enabled: v,
+ctrl: item.ctrl,
+);
+});
+},
+materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+),
+),
+),
+const SizedBox(width: 16),
+Expanded(
+child: SizedBox(
+height: 34,
+child: TextField(
+controller: item.ctrl,
+enabled: item.enabled,
+scrollPadding: const EdgeInsets.only(bottom: 64),
+onTap: () {
+Future.delayed(const Duration(milliseconds: 320), () {
+if (!mounted || !_settingsScrollController.hasClients) return;
+_settingsScrollController.jumpTo(
+_settingsScrollController.position.maxScrollExtent,
+);
+});
+},
+style: TextStyle(
+fontSize: 13.5,
+fontWeight: item.enabled ? FontWeight.w600 : FontWeight.normal,
+color: item.enabled
+? (isDark ? Colors.white : Colors.black87)
+: null,
+),
+decoration: InputDecoration(
+hintText: hint,
+hintStyle: TextStyle(
+fontSize: 13,
+color: (isDark ? Colors.grey.shade400 : Colors.grey.shade600)
+.withValues(alpha: 0.7),
+),
+isDense: true,
+contentPadding:
+const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+enabledBorder: capsuleBorder(borderColor),
+focusedBorder: capsuleBorder(Colors.green, 1.8),
+disabledBorder: capsuleBorder(borderColor),
+),
+),
+),
+),
+const SizedBox(width: 6),
+IconButton(
+icon: Icon(
+Icons.delete_outline,
+size: 20,
+color: isDark ? Colors.grey.shade400 : Colors.grey.shade600,
+),
+style: IconButton.styleFrom(
+padding: EdgeInsets.zero,
+minimumSize: const Size(32, 32),
+tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+),
+onPressed: () {
+setState(() {
+item.ctrl.dispose();
+_catItems.removeAt(index);
+});
+},
+),
+],
+),
+);
 }
 
 @override
@@ -577,15 +595,16 @@ automaticallyImplyLeading: false,
 titleSpacing: 0,
 title: LayoutBuilder(
 builder: (context, constraints) {
+final labels = ['Заметки', 'Настройки', 'Данные'];
 return AnimatedBuilder(
 animation: _pageController,
 builder: (context, _) {
 final page = (_pageController.hasClients &&
 _pageController.position.hasContentDimensions)
-? (_pageController.page ?? 0.0)
-: 0.0;
+? (_pageController.page ?? _pageController.initialPage.toDouble())
+: _pageController.initialPage.toDouble();
 final w = constraints.maxWidth;
-final shift = w * 0.45;
+final shift = w * 0.42;
 
 return SizedBox(
 height: kToolbarHeight,
@@ -593,44 +612,31 @@ width: w,
 child: Stack(
 alignment: Alignment.center,
 clipBehavior: Clip.none,
-children: [
-Transform.translate(
-offset: Offset(-page * shift, 0),
+children: List.generate(3, (idx) {
+final dist = (idx - page).abs();
+final opacity = (1.0 - dist * 0.65).clamp(0.32, 1.0);
+return Transform.translate(
+offset: Offset((idx - page) * shift, 0),
 child: GestureDetector(
 behavior: HitTestBehavior.opaque,
 onTap: () => _pageController.animateToPage(
-0,
+idx,
 duration: const Duration(milliseconds: 190),
 curve: Curves.easeOutCubic,
 ),
 child: Opacity(
-opacity: (1.0 - page * 0.65).clamp(0.35, 1.0),
-child: const Text(
-'Настройки',
-style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+opacity: opacity,
+child: Text(
+labels[idx],
+style: const TextStyle(
+fontWeight: FontWeight.bold,
+fontSize: 19.5,
 ),
 ),
 ),
 ),
-Transform.translate(
-offset: Offset((1.0 - page) * shift, 0),
-child: GestureDetector(
-behavior: HitTestBehavior.opaque,
-onTap: () => _pageController.animateToPage(
-1,
-duration: const Duration(milliseconds: 190),
-curve: Curves.easeOutCubic,
-),
-child: Opacity(
-opacity: (0.35 + page * 0.65).clamp(0.35, 1.0),
-child: const Text(
-'Данные',
-style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-),
-),
-),
-),
-],
+);
+}),
 ),
 );
 },
@@ -638,15 +644,61 @@ style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
 },
 ),
 ),
-body: PageView(
-controller: _pageController,
-physics: const _FastSwipePagePhysics(speedMultiplier: 1.35),
-allowImplicitScrolling: true,
-  children: [
-    ListView(
-      controller: _settingsScrollController,
-      padding: const EdgeInsets.all(14),
-      children: [
+  body: NotificationListener<ScrollNotification>(
+    onNotification: (notification) {
+      final vCtrl = widget.verticalPageController;
+      if (vCtrl == null || !vCtrl.hasClients) return false;
+
+      if (notification is ScrollStartNotification &&
+          notification.metrics.axis == Axis.vertical &&
+          notification.depth == 1) {
+        _topTabStartedAtBottom = notification.metrics.pixels >=
+            notification.metrics.maxScrollExtent - 1.0;
+      } else if (notification is OverscrollNotification &&
+          notification.metrics.axis == Axis.vertical &&
+          notification.depth == 1 &&
+          _topTabStartedAtBottom &&
+          notification.overscroll > 0) {
+        final details = notification.dragDetails;
+        if (details != null) {
+          _verticalDrag ??= vCtrl.position.drag(
+            DragStartDetails(
+              globalPosition: details.globalPosition,
+              localPosition: details.localPosition,
+            ),
+                () => _verticalDrag = null,
+          );
+          _verticalDrag?.update(details);
+        }
+        return true;
+      } else if (notification is ScrollEndNotification &&
+          _verticalDrag != null) {
+        final drag = _verticalDrag!;
+        _verticalDrag = null;
+        _applyValues();
+        drag.end(
+          notification.dragDetails ?? DragEndDetails(primaryVelocity: 0),
+        );
+      }
+      return false;
+    },
+    child: PageView(
+      controller: _pageController,
+      physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
+      allowImplicitScrolling: true,
+      onPageChanged: (idx) {
+        if (idx != 1) {
+          _applyValues();
+          widget.onSettingsChanged?.call();
+        }
+      },
+          children: [
+            _buildNotesPlaceholderTab(),
+            ListView(
+              controller: _settingsScrollController,
+              physics: const ClampingScrollPhysics(),
+              padding: const EdgeInsets.all(14),
+              children: [
 _sectionTitle('Тема оформления'),
 SegmentedButton<ThemeMode>(
 showSelectedIcon: false,
@@ -743,14 +795,13 @@ _sectionTitle('Первый день недели'),
 _buildWeekDayBar(isDark),
 const SizedBox(height: 18),
 
-  _sectionTitle('Отображение в ячейках календаря'),
-  _buildCellModeOption('Часы и сумма (например: 8/4000)', CellDisplayMode.hoursAndAmount),
-  _buildCellModeOption('Только сумма', CellDisplayMode.amountOnly),
-  _buildCellModeOption('Только часы', CellDisplayMode.hoursOnly),
-  _buildCellModeOption('Только цветные точки смен', CellDisplayMode.dotsOnly),
+_sectionTitle('Отображение в ячейках календаря'),
+_buildCellModeOption('Часы и сумма (например: 8/4000)', CellDisplayMode.hoursAndAmount),
+_buildCellModeOption('Только сумма', CellDisplayMode.amountOnly),
+_buildCellModeOption('Только часы', CellDisplayMode.hoursOnly),
+_buildCellModeOption('Только цветные точки смен', CellDisplayMode.dotsOnly),
 
 const SizedBox(height: 12),
-
 Container(
 key: _advancedBlockKey,
 decoration: BoxDecoration(
@@ -889,114 +940,141 @@ color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
 _catItems.length,
 (i) => _buildPayoutCategoryRow(i),
 ),
-  if (_catItems.length < 8)
-    Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: GestureDetector(
-          onTap: () {
-            setState(() {
-              final newId =
-                  'cat_${DateTime.now().millisecondsSinceEpoch}';
-              _catItems.add((
-              id: newId,
-              enabled: true,
-              ctrl: TextEditingController(),
-              ));
-            });
-            WidgetsBinding.instance
-                .addPostFrameCallback((_) {
-              if (!mounted ||
-                  !_settingsScrollController
-                      .hasClients) return;
-              _settingsScrollController.animateTo(
-                _settingsScrollController
-                    .position.maxScrollExtent,
-                duration: const Duration(
-                    milliseconds: 240),
-                curve: Curves.easeOutCubic,
-              );
-            });
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: 11, vertical: 5),
-            decoration: BoxDecoration(
-              color: Colors.green.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: Colors.green,
-                width: 1.2,
-              ),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.add_circle_outline,
-                  size: 15,
-                  color: Colors.green,
-                ),
-                SizedBox(width: 5),
-                Text(
-                  'Добавить категорию',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.green,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+if (_catItems.length < 8)
+Padding(
+padding: const EdgeInsets.only(top: 2),
+child: Align(
+alignment: Alignment.centerLeft,
+child: GestureDetector(
+onTap: () {
+setState(() {
+final newId =
+'cat_${DateTime.now().millisecondsSinceEpoch}';
+_catItems.add((
+id: newId,
+enabled: true,
+ctrl: TextEditingController(),
+));
+});
+WidgetsBinding.instance
+.addPostFrameCallback((_) {
+if (!mounted ||
+!_settingsScrollController
+.hasClients) return;
+_settingsScrollController.animateTo(
+_settingsScrollController
+.position.maxScrollExtent,
+duration: const Duration(
+milliseconds: 240),
+curve: Curves.easeOutCubic,
+);
+});
+},
+child: Container(
+padding: const EdgeInsets.symmetric(
+horizontal: 11, vertical: 5),
+decoration: BoxDecoration(
+color: Colors.green.withValues(alpha: 0.14),
+borderRadius: BorderRadius.circular(15),
+border: Border.all(
+color: Colors.green,
+width: 1.2,
+),
+),
+child: const Row(
+mainAxisSize: MainAxisSize.min,
+children: [
+Icon(
+Icons.add_circle_outline,
+size: 15,
+color: Colors.green,
+),
+SizedBox(width: 5),
+Text(
+'Добавить категорию',
+style: TextStyle(
+fontSize: 13,
+fontWeight: FontWeight.w600,
+color: Colors.green,
+),
+),
+],
+),
+),
+),
+),
+),
+],
+),
+),
+),
+],
+),
+),
+const SizedBox(height: 16),
+],
+),
+DataTab(
+entries: widget.entries,
+settings: widget.settings,
+onRestoreJson: (rawJson) async {
+await widget.onRestoreJson(rawJson);
+if (mounted) {
+setState(() {
+_syncFromSettings();
+});
+}
+},
+onSelectMonth: (month) async {
+if (widget.onSelectMonth != null) {
+await widget.onSelectMonth!(month);
+if (mounted) setState(() {});
+}
+},
+  onOpenClearDates: _openClearDatesScreen,
+),
+      ],
     ),
-],
-),
-),
-),
-],
-),
-),
-  const SizedBox(height: 16),
-],
-),
-
-  DataTab(
-    entries: widget.entries,
-    settings: widget.settings,
-    onRestoreJson: (rawJson) async {
-      await widget.onRestoreJson(rawJson);
-      if (mounted) {
-        setState(() {
-          _syncFromSettings();
-        });
-      }
-    },
-    onSelectMonth: (month) async {
-      if (widget.onSelectMonth != null) {
-        await widget.onSelectMonth!(month);
-        if (mounted) setState(() {});
-      }
-    },
-    onOpenClearDates: _openClearDatesScreen,
   ),
-],
-),
   bottomNavigationBar: SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-      child: FilledButton(
-        onPressed: _saveAndPop,
-        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
-        child: const Text('Назад', style: TextStyle(fontSize: 15)),
-      ),
-    ),
-  ),
+child: Padding(
+padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+child: FilledButton(
+onPressed: _saveAndPop,
+style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 11)),
+child: const Text('Назад', style: TextStyle(fontSize: 15)),
+),
+),
+),
 ),
 );
+}
+
+Widget _buildNotesPlaceholderTab() {
+  final cs = Theme.of(context).colorScheme;
+  return Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.event_note_rounded, size: 48, color: cs.primary),
+          const SizedBox(height: 12),
+          const Text(
+            'Заметки, отпуска и командировки',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Свайпните влево для перехода в «Настройки» и «Данные»',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 Widget _buildCellModeOption(String title, CellDisplayMode mode) {
@@ -1039,17 +1117,17 @@ Widget _sectionTitle(String text) {
 }
 }
 
-class _FastSwipePagePhysics extends PageScrollPhysics {
+class FastSwipePagePhysics extends PageScrollPhysics {
   final double speedMultiplier;
 
-  const _FastSwipePagePhysics({
+  const FastSwipePagePhysics({
     super.parent,
     this.speedMultiplier = 1.35,
   });
 
   @override
-  _FastSwipePagePhysics applyTo(ScrollPhysics? ancestor) {
-    return _FastSwipePagePhysics(
+  FastSwipePagePhysics applyTo(ScrollPhysics? ancestor) {
+    return FastSwipePagePhysics(
       parent: buildParent(ancestor),
       speedMultiplier: speedMultiplier,
     );
@@ -1070,6 +1148,7 @@ class _FastSwipePagePhysics extends PageScrollPhysics {
   @override
   double get minFlingVelocity => 120.0;
 }
+
 class ClearEntriesScreen extends StatefulWidget {
   final AppSettings settings;
   final Map<int, List<WorkEntry>> dayEntriesCache;
@@ -1152,208 +1231,208 @@ clearPayouts: _clearPayouts,
 }
 
 Widget _buildTypeFilterChip({
-  required String label,
-  required bool selected,
-  required Color activeColor,
-  required bool isDark,
-  required VoidCallback onTap,
+required String label,
+required bool selected,
+required Color activeColor,
+required bool isDark,
+required VoidCallback onTap,
 }) {
-  final darkLabelColor = HSLColor.fromColor(activeColor).withLightness(0.28).toColor();
-  final inactiveBorder = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+final darkLabelColor = HSLColor.fromColor(activeColor).withLightness(0.28).toColor();
+final inactiveBorder = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
 
-  return Expanded(
-    child: GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? activeColor.withValues(alpha: isDark ? 0.28 : 0.16)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? activeColor : inactiveBorder,
-            width: selected ? 1.5 : 1.0,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-              color: selected
-                  ? (isDark ? Colors.white : darkLabelColor)
-                  : (isDark ? Colors.grey.shade400 : Colors.black87),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
+return Expanded(
+child: GestureDetector(
+onTap: onTap,
+child: AnimatedContainer(
+duration: const Duration(milliseconds: 160),
+padding: const EdgeInsets.symmetric(vertical: 8),
+decoration: BoxDecoration(
+color: selected
+? activeColor.withValues(alpha: isDark ? 0.28 : 0.16)
+: Colors.transparent,
+borderRadius: BorderRadius.circular(18),
+border: Border.all(
+color: selected ? activeColor : inactiveBorder,
+width: selected ? 1.5 : 1.0,
+),
+),
+child: Center(
+child: Text(
+label,
+maxLines: 1,
+softWrap: false,
+style: TextStyle(
+fontSize: 12.5,
+fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+color: selected
+? (isDark ? Colors.white : darkLabelColor)
+: (isDark ? Colors.grey.shade400 : Colors.black87),
+),
+),
+),
+),
+),
+);
 }
 
 Widget _buildMonthCalendarPage(
-    DateTime monthDate,
-    bool isDark,
-    int firstDay,
-    List<String> orderedWeekDays,
-    ) {
-  final daysInMonth = DateUtils.getDaysInMonth(monthDate.year, monthDate.month);
-  final firstWeekdayOfMonth = DateTime(monthDate.year, monthDate.month, 1).weekday;
-  final offset = (firstWeekdayOfMonth - firstDay + 7) % 7;
-  final totalCells = daysInMonth + offset;
-  final rowCount = (totalCells / 7).ceil();
+DateTime monthDate,
+bool isDark,
+int firstDay,
+List<String> orderedWeekDays,
+) {
+final daysInMonth = DateUtils.getDaysInMonth(monthDate.year, monthDate.month);
+final firstWeekdayOfMonth = DateTime(monthDate.year, monthDate.month, 1).weekday;
+final offset = (firstWeekdayOfMonth - firstDay + 7) % 7;
+final totalCells = daysInMonth + offset;
+final rowCount = (totalCells / 7).ceil();
 
-  return Column(
-    children: [
-      SizedBox(
-        height: 36,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left, size: 22),
-                padding: EdgeInsets.zero,
-                onPressed: () => _pageController.previousPage(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
-                ),
-              ),
-              Text(
-                '${_monthNames[monthDate.month - 1]} ${monthDate.year}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right, size: 22),
-                padding: EdgeInsets.zero,
-                onPressed: () => _pageController.nextPage(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: orderedWeekDays
-              .map((d) => Expanded(
-            child: Center(
-              child: Text(
-                d,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          ))
-              .toList(),
-        ),
-      ),
-      const SizedBox(height: 2),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Column(
-          children: List.generate(rowCount, (rowIndex) {
-            return Row(
-              children: List.generate(7, (colIndex) {
-                final index = rowIndex * 7 + colIndex;
-                if (index < offset || index >= totalCells) {
-                  return const Expanded(child: SizedBox(height: 46));
-                }
+return Column(
+children: [
+SizedBox(
+height: 36,
+child: Padding(
+padding: const EdgeInsets.symmetric(horizontal: 8),
+child: Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+IconButton(
+icon: const Icon(Icons.chevron_left, size: 22),
+padding: EdgeInsets.zero,
+onPressed: () => _pageController.previousPage(
+duration: const Duration(milliseconds: 220),
+curve: Curves.easeOut,
+),
+),
+Text(
+'${_monthNames[monthDate.month - 1]} ${monthDate.year}',
+style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+IconButton(
+icon: const Icon(Icons.chevron_right, size: 22),
+padding: EdgeInsets.zero,
+onPressed: () => _pageController.nextPage(
+duration: const Duration(milliseconds: 220),
+curve: Curves.easeOut,
+),
+),
+],
+),
+),
+),
+Padding(
+padding: const EdgeInsets.symmetric(horizontal: 8),
+child: Row(
+children: orderedWeekDays
+.map((d) => Expanded(
+child: Center(
+child: Text(
+d,
+style: const TextStyle(
+fontWeight: FontWeight.bold,
+color: Colors.grey,
+fontSize: 12,
+),
+),
+),
+))
+.toList(),
+),
+),
+const SizedBox(height: 2),
+Padding(
+padding: const EdgeInsets.symmetric(horizontal: 6),
+child: Column(
+children: List.generate(rowCount, (rowIndex) {
+return Row(
+children: List.generate(7, (colIndex) {
+final index = rowIndex * 7 + colIndex;
+if (index < offset || index >= totalCells) {
+return const Expanded(child: SizedBox(height: 46));
+}
 
-                final dayNum = index - offset + 1;
-                final cellDate = DateTime(monthDate.year, monthDate.month, dayNum);
-                final isSelected = _selectedDates.contains(cellDate);
-                final dayEntries = (widget.dayEntriesCache[_dayKey(cellDate)] ?? const <WorkEntry>[])
-                    .where((e) => !e.isDisabled);
+final dayNum = index - offset + 1;
+final cellDate = DateTime(monthDate.year, monthDate.month, dayNum);
+final isSelected = _selectedDates.contains(cellDate);
+final dayEntries = (widget.dayEntriesCache[_dayKey(cellDate)] ?? const <WorkEntry>[])
+.where((e) => !e.isDisabled);
 
-                final List<Color> dotColors = [];
-                for (final e in dayEntries) {
-                  if (e.type == EntryType.regularShift) {
-                    dotColors.add(Colors.blue);
-                  } else if (e.type == EntryType.overtimeShift) {
-                    dotColors.add(Colors.orange);
-                  } else if (e.type == EntryType.payout) {
-                    dotColors.add(Colors.green);
-                  }
-                }
+final List<Color> dotColors = [];
+for (final e in dayEntries) {
+if (e.type == EntryType.regularShift) {
+dotColors.add(Colors.blue);
+} else if (e.type == EntryType.overtimeShift) {
+dotColors.add(Colors.orange);
+} else if (e.type == EntryType.payout) {
+dotColors.add(Colors.green);
+}
+}
 
-                final bgColor = isSelected
-                    ? Colors.red.withValues(alpha: isDark ? 0.28 : 0.16)
-                    : (isDark ? const Color(0xFF1A1E24) : Colors.grey.shade100);
+final bgColor = isSelected
+? Colors.red.withValues(alpha: isDark ? 0.28 : 0.16)
+: (isDark ? const Color(0xFF1A1E24) : Colors.grey.shade100);
 
-                final borderColor = isSelected
-                    ? Colors.red
-                    : (isDark ? Colors.grey.shade800 : Colors.grey.shade300);
+final borderColor = isSelected
+? Colors.red
+: (isDark ? Colors.grey.shade800 : Colors.grey.shade300);
 
-                return Expanded(
-                  child: Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: (_) => _toggleDate(cellDate),
-                    child: Container(
-                      height: 46,
-                      margin: const EdgeInsets.all(1.5),
-                      decoration: BoxDecoration(
-                        color: bgColor,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: borderColor,
-                          width: isSelected ? 1.8 : 0.8,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '$dayNum',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                              color: isSelected
-                                  ? Colors.red
-                                  : (isDark ? Colors.white : Colors.black87),
-                            ),
-                          ),
-                          if (dotColors.isNotEmpty) ...[
-                            const SizedBox(height: 3),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: dotColors.take(6).map((c) {
-                                return Container(
-                                  margin: const EdgeInsets.symmetric(horizontal: 0.8),
-                                  width: 4.5,
-                                  height: 4.5,
-                                  decoration: BoxDecoration(
-                                    color: c,
-                                    shape: BoxShape.circle,
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            );
-          }),
-        ),
-      ),
-    ],
-  );
+return Expanded(
+child: Listener(
+behavior: HitTestBehavior.opaque,
+onPointerDown: (_) => _toggleDate(cellDate),
+child: Container(
+height: 46,
+margin: const EdgeInsets.all(1.5),
+decoration: BoxDecoration(
+color: bgColor,
+borderRadius: BorderRadius.circular(7),
+border: Border.all(
+color: borderColor,
+width: isSelected ? 1.8 : 0.8,
+),
+),
+child: Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Text(
+'$dayNum',
+style: TextStyle(
+fontWeight: FontWeight.bold,
+fontSize: 12,
+color: isSelected
+? Colors.red
+: (isDark ? Colors.white : Colors.black87),
+),
+),
+if (dotColors.isNotEmpty) ...[
+const SizedBox(height: 3),
+Row(
+mainAxisAlignment: MainAxisAlignment.center,
+children: dotColors.take(6).map((c) {
+return Container(
+margin: const EdgeInsets.symmetric(horizontal: 0.8),
+width: 4.5,
+height: 4.5,
+decoration: BoxDecoration(
+color: c,
+shape: BoxShape.circle,
+),
+);
+}).toList(),
+),
+],
+],
+),
+),
+),
+);
+}),
+);
+}),
+),
+),
+],
+);
 }
 
 @override

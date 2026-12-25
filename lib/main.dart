@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'models.dart';
 import 'settings_screen.dart';
@@ -101,6 +102,10 @@ class CalendarHomeScreen extends StatefulWidget {
 class _CalendarHomeScreenState extends State<CalendarHomeScreen> {
 static const int _initialPage = 1200;
 late final PageController _pageController;
+late final PageController _verticalPageController;
+late final PageController _topRowController;
+int _verticalPageIndex = 1;
+bool _programmaticVerticalJump = false;
 late final DateTime _baseMonth;
 
 final Map<int, DateTime> _selectedDayByMonth = {};
@@ -109,6 +114,8 @@ late List<WorkEntry> _entries;
 
 final Map<int, List<WorkEntry>> _dayEntriesCache = {};
 final Map<int, List<WorkEntry>> _monthEntriesCache = {};
+bool _dayListStartedAtTop = true;
+Drag? _verticalDrag;
 bool _showExitHint = false;
 Timer? _exitHintTimer;
 
@@ -126,6 +133,7 @@ mk,
 () => _defaultSelectedDayForMonth(month),
 );
 }
+
 DateTime get _currentVisibleMonth {
 final page = (_pageController.hasClients &&
 _pageController.position.hasContentDimensions)
@@ -142,6 +150,8 @@ _baseMonth = DateTime(start.year, start.month);
 _selectionVersion = ValueNotifier(0);
 _selectedDayForMonth(_baseMonth);
 _pageController = PageController(initialPage: _initialPage);
+_verticalPageController = PageController(initialPage: 1);
+_topRowController = PageController(initialPage: 0);
 _entries = List.of(widget.initialEntries);
 _rebuildCache();
 }
@@ -150,11 +160,17 @@ _rebuildCache();
 void dispose() {
 _exitHintTimer?.cancel();
 _pageController.dispose();
+_verticalPageController.dispose();
+_topRowController.dispose();
 _selectionVersion.dispose();
 super.dispose();
 }
 
 void _handleSystemBack() {
+if (_verticalPageIndex == 0) {
+_goToMainHome();
+return;
+}
 if (_showExitHint) {
 _exitHintTimer?.cancel();
 SystemNavigator.pop();
@@ -242,6 +258,7 @@ _rebuildCache();
 });
 }
 }
+
 int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
 int _monthKey(int year, int month) => year * 100 + month;
 
@@ -289,25 +306,47 @@ curve: Curves.easeOutCubic,
 );
 }
 
-void _openSettings() async {
-final changed = await Navigator.push<bool>(
-context,
-MaterialPageRoute(
-builder: (context) => SettingsScreen(
-settings: widget.settings,
-entries: _entries,
-dayEntriesCache: _dayEntriesCache,
-onRestoreJson: _restoreFromJson,
-onSelectMonth: _openMonthFromStats,
-onClearDates: (filterResult) async {
+void _goToTopRow({int tabIndex = 0}) {
+_programmaticVerticalJump = true;
+if (_topRowController.hasClients) {
+_topRowController.jumpToPage(tabIndex);
+}
+if (_verticalPageController.hasClients) {
+_verticalPageController
+.animateToPage(
+0,
+duration: const Duration(milliseconds: 240),
+curve: Curves.easeOutCubic,
+)
+.whenComplete(() => _programmaticVerticalJump = false);
+} else {
+_programmaticVerticalJump = false;
+}
+}
+
+void _goToMainHome() {
+widget.onSettingsChanged();
+setState(() {});
+if (_verticalPageController.hasClients) {
+_verticalPageController.animateToPage(
+1,
+duration: const Duration(milliseconds: 240),
+curve: Curves.easeOutCubic,
+);
+}
+}
+
+Future<void> _handleClearDates(ClearFilterResult filterResult) async {
 final keysToRemove = filterResult.dates.map(_dayKey).toSet();
 setState(() {
 _entries.removeWhere((e) {
 if (!keysToRemove.contains(_dayKey(e.date))) return false;
-if (e.type == EntryType.regularShift &&
-filterResult.clearRegular) return true;
-if (e.type == EntryType.overtimeShift &&
-filterResult.clearOvertime) return true;
+if (e.type == EntryType.regularShift && filterResult.clearRegular) {
+return true;
+}
+if (e.type == EntryType.overtimeShift && filterResult.clearOvertime) {
+return true;
+}
 if (e.type == EntryType.payout && filterResult.clearPayouts) {
 return true;
 }
@@ -316,14 +355,6 @@ return false;
 _rebuildCache();
 });
 await StorageService.saveEntries(_entries);
-},
-),
-),
-);
-if (changed == true) {
-widget.onSettingsChanged();
-setState(() {});
-}
 }
 
 void _openEntryForm({WorkEntry? existingEntry, DateTime? targetDate}) async {
@@ -421,17 +452,8 @@ _rebuildCache();
 await StorageService.saveEntries(_entries);
 }
 
-@override
-Widget build(BuildContext context) {
-final isDark = Theme.of(context).brightness == Brightness.dark;
-
-return PopScope(
-canPop: widget.isMonthPreview,
-onPopInvokedWithResult: (didPop, result) {
-if (didPop || widget.isMonthPreview) return;
-_handleSystemBack();
-},
-child: Scaffold(
+Widget _buildMainCalendarScaffold(bool isDark) {
+return Scaffold(
 appBar: AppBar(
 toolbarHeight: 44,
 title: const Text(
@@ -448,10 +470,11 @@ actions: widget.isMonthPreview
 IconButton(
 icon: const Icon(Icons.settings_outlined),
 tooltip: 'Настройки',
-onPressed: _openSettings,
+onPressed: () => _goToTopRow(tabIndex: 1),
 ),
 ],
 ),
+
 body: Stack(
 children: [
 Offstage(
@@ -467,7 +490,7 @@ dayEntriesCache: _dayEntriesCache,
 ),
 PageView.builder(
 controller: _pageController,
-physics: const PageScrollPhysics(),
+physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
 allowImplicitScrolling: true,
 onPageChanged: _onPageChanged,
 itemBuilder: (context, pageIndex) {
@@ -528,6 +551,56 @@ label: const Text('Добавить запись', style: TextStyle(fontSize: 15
 ),
 ),
 ),
+);
+}
+
+@override
+Widget build(BuildContext context) {
+final isDark = Theme.of(context).brightness == Brightness.dark;
+
+if (widget.isMonthPreview) {
+return _buildMainCalendarScaffold(isDark);
+}
+
+return PopScope(
+canPop: false,
+onPopInvokedWithResult: (didPop, result) {
+if (didPop) return;
+_handleSystemBack();
+},
+child: PageView(
+controller: _verticalPageController,
+scrollDirection: Axis.vertical,
+physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
+allowImplicitScrolling: true,
+onPageChanged: (idx) {
+_verticalPageIndex = idx;
+if (idx == 0 && !_programmaticVerticalJump && _topRowController.hasClients) {
+_topRowController.jumpToPage(0);
+}
+if (idx == 1) {
+widget.onSettingsChanged();
+setState(() {});
+}
+},
+  children: [
+    SettingsScreen(
+      pageController: _topRowController,
+      verticalPageController: _verticalPageController,
+      settings: widget.settings,
+entries: _entries,
+dayEntriesCache: _dayEntriesCache,
+onSettingsChanged: () {
+widget.onSettingsChanged();
+if (mounted) setState(() {});
+},
+onReturnToHome: _goToMainHome,
+onRestoreJson: _restoreFromJson,
+onSelectMonth: _openMonthFromStats,
+onClearDates: _handleClearDates,
+),
+_buildMainCalendarScaffold(isDark),
+],
 ),
 );
 }
@@ -764,21 +837,64 @@ fontSize: 13,
 ],
 ),
 ),
-Expanded(
-child: selectedDayEntries.isEmpty
-? const Center(
-child: Text(
-'Нет записей за этот день',
-style:
-TextStyle(color: Colors.grey, fontSize: 13),
-),
-)
-: _AnimatedDayEntriesList(
-entries: selectedDayEntries,
-itemBuilder: (entry) =>
-_buildEntryTile(entry, isDark),
-),
-),
+  Expanded(
+    child: selectedDayEntries.isEmpty
+        ? const Center(
+      child: Text(
+        'Нет записей за этот день',
+        style:
+        TextStyle(color: Colors.grey, fontSize: 13),
+      ),
+    )
+        : NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (widget.isMonthPreview ||
+            !_verticalPageController.hasClients) {
+          return false;
+        }
+        if (notification is ScrollStartNotification &&
+            notification.metrics.axis == Axis.vertical) {
+          _dayListStartedAtTop =
+              notification.metrics.pixels <= 0.5;
+        } else if (notification
+        is OverscrollNotification &&
+            notification.metrics.axis == Axis.vertical &&
+            _dayListStartedAtTop &&
+            notification.overscroll < 0) {
+          final details = notification.dragDetails;
+          if (details != null) {
+            _verticalDrag ??= _verticalPageController
+                .position
+                .drag(
+              DragStartDetails(
+                globalPosition:
+                details.globalPosition,
+                localPosition: details.localPosition,
+              ),
+                  () => _verticalDrag = null,
+            );
+            _verticalDrag?.update(details);
+          }
+          return true;
+        } else if (notification
+        is ScrollEndNotification &&
+            _verticalDrag != null) {
+          final drag = _verticalDrag!;
+          _verticalDrag = null;
+          drag.end(
+            notification.dragDetails ??
+                DragEndDetails(primaryVelocity: 0),
+          );
+        }
+        return false;
+      },
+      child: _AnimatedDayEntriesList(
+        entries: selectedDayEntries,
+        itemBuilder: (entry) =>
+            _buildEntryTile(entry, isDark),
+      ),
+    ),
+  ),
 ],
 );
 },
@@ -934,123 +1050,123 @@ _openEntryForm(targetDate: cellDate);
 }
 
 Widget _buildEntryTile(WorkEntry item, bool isDark) {
-String title;
-Color activeColor;
-String subtitle;
-final sym = widget.settings.currencySymbol;
-final disabled = item.isDisabled;
+  String title;
+  Color activeColor;
+  String subtitle;
+  final sym = widget.settings.currencySymbol;
+  final disabled = item.isDisabled;
 
-switch (item.type) {
-case EntryType.regularShift:
-title = 'Основная смена';
-activeColor = Colors.blue;
-subtitle =
-'${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
-break;
-case EntryType.overtimeShift:
-title = 'Переработка';
-activeColor = Colors.orange;
-subtitle =
-'${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
-break;
-case EntryType.payout:
-final catName = _resolvePayoutCategoryName(item);
-title = catName != null
-? 'Выплата (${_capitalizeFirst(catName)})'
-: 'Выплата зарплаты';
-activeColor = Colors.green;
-final accM = item.accountingMonth ?? item.date.month;
-final accY = item.accountingYear ?? item.date.year;
-final accLabel = 'за ${_monthNames[accM - 1].toLowerCase()} $accY';
-subtitle = item.note.isNotEmpty
-? '${item.note} ($accLabel)'
-: 'Учет $accLabel';
-break;
-}
+  switch (item.type) {
+    case EntryType.regularShift:
+      title = 'Основная смена';
+      activeColor = Colors.blue;
+      subtitle =
+      '${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
+      break;
+    case EntryType.overtimeShift:
+      title = 'Переработка';
+      activeColor = Colors.orange;
+      subtitle =
+      '${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
+      break;
+    case EntryType.payout:
+      final catName = _resolvePayoutCategoryName(item);
+      title = catName != null
+          ? 'Выплата (${_capitalizeFirst(catName)})'
+          : 'Выплата зарплаты';
+      activeColor = Colors.green;
+      final accM = item.accountingMonth ?? item.date.month;
+      final accY = item.accountingYear ?? item.date.year;
+      final accLabel = 'за ${_monthNames[accM - 1].toLowerCase()} $accY';
+      subtitle = item.note.isNotEmpty
+          ? '${item.note} ($accLabel)'
+          : 'Учет $accLabel';
+      break;
+  }
 
-final mutedGrey = isDark ? Colors.grey.shade600 : Colors.grey.shade500;
-final badgeColor = disabled ? mutedGrey : activeColor;
-final titleColor = disabled
-? mutedGrey
-: (isDark ? Colors.white : Colors.black);
-final subtitleColor = disabled
-? mutedGrey
-: (isDark ? Colors.grey.shade400 : Colors.grey.shade700);
-final amountColor = disabled ? mutedGrey : activeColor;
+  final mutedGrey = isDark ? Colors.grey.shade600 : Colors.grey.shade500;
+  final badgeColor = disabled ? mutedGrey : activeColor;
+  final titleColor = disabled
+      ? mutedGrey
+      : (isDark ? Colors.white : Colors.black);
+  final subtitleColor = disabled
+      ? mutedGrey
+      : (isDark ? Colors.grey.shade400 : Colors.grey.shade700);
+  final amountColor = disabled ? mutedGrey : activeColor;
 
-return InkWell(
-onTap: disabled
-? () => _restoreDisabledEntry(item)
-: () => _openEntryForm(existingEntry: item),
-child: Padding(
-padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-child: Row(
-children: [
-AnimatedContainer(
-duration: const Duration(milliseconds: 280),
-width: 12,
-height: 12,
-decoration: BoxDecoration(
-color: badgeColor,
-shape: BoxShape.circle,
-),
-),
-const SizedBox(width: 10),
-Expanded(
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-children: [
-AnimatedDefaultTextStyle(
-duration: const Duration(milliseconds: 280),
-style: TextStyle(
-fontWeight: FontWeight.bold,
-fontSize: 13,
-color: titleColor,
-),
-child: Text(title),
-),
-AnimatedDefaultTextStyle(
-duration: const Duration(milliseconds: 280),
-style: TextStyle(
-fontSize: 11,
-color: subtitleColor,
-),
-  child: Text(
-    subtitle +
-        (item.note.isNotEmpty &&
-            item.type != EntryType.payout
-            ? ' (${item.note})'
-            : ''),
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-  ),
-),
-],
-),
-),
-  AnimatedDefaultTextStyle(
-    duration: const Duration(milliseconds: 280),
-    style: TextStyle(
-      fontWeight: FontWeight.bold,
-      fontSize: 14,
-      color: amountColor,
+  return InkWell(
+    onTap: disabled
+        ? () => _restoreDisabledEntry(item)
+        : () => _openEntryForm(existingEntry: item),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      child: Row(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 280),
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+              color: badgeColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 280),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: titleColor,
+                  ),
+                  child: Text(title),
+                ),
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 280),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: subtitleColor,
+                  ),
+                  child: Text(
+                    subtitle +
+                        (item.note.isNotEmpty &&
+                            item.type != EntryType.payout
+                            ? ' (${item.note})'
+                            : ''),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          AnimatedDefaultTextStyle(
+            duration: const Duration(milliseconds: 280),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: amountColor,
+            ),
+            child: Text('${formatNumber(item.amount)} $sym'),
+          ),
+          IconButton(
+            icon: Icon(
+              Icons.delete_outline,
+              color: disabled ? Colors.red.shade400 : Colors.red,
+              size: 19,
+            ),
+            padding: const EdgeInsets.only(left: 6),
+            constraints: const BoxConstraints(),
+            onPressed: () => _onTrashPressed(item),
+          ),
+        ],
+      ),
     ),
-    child: Text('${formatNumber(item.amount)} $sym'),
-  ),
-  IconButton(
-    icon: Icon(
-      Icons.delete_outline,
-      color: disabled ? Colors.red.shade400 : Colors.red,
-      size: 19,
-    ),
-    padding: const EdgeInsets.only(left: 6),
-    constraints: const BoxConstraints(),
-    onPressed: () => _onTrashPressed(item),
-  ),
-],
-),
-),
-);
+  );
 }
 }
 
@@ -1093,6 +1209,9 @@ class _AnimatedDayEntriesListState extends State<_AnimatedDayEntriesList> {
   Widget build(BuildContext context) {
     return ListView.builder(
       padding: EdgeInsets.zero,
+      physics: widget.entries.length <= 3
+          ? const NeverScrollableScrollPhysics()
+          : const ClampingScrollPhysics(),
       itemCount: widget.entries.length,
       itemBuilder: (context, index) {
         final item = widget.entries[index];
@@ -1144,9 +1263,9 @@ class _FastDayCell extends StatelessWidget {
         ? Colors.blue
         : (isDark ? Colors.grey.shade800 : Colors.grey.shade300);
 
-    return Listener(
+    return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (_) => onTapCell(),
+      onTap: onTapCell,
       child: Container(
         height: 46,
         margin: const EdgeInsets.all(1.5),
