@@ -105,7 +105,6 @@ late final PageController _pageController;
 late final PageController _verticalPageController;
 late final PageController _topRowController;
 int _verticalPageIndex = 1;
-bool _programmaticVerticalJump = false;
 late final DateTime _baseMonth;
 
 final Map<int, DateTime> _selectedDayByMonth = {};
@@ -115,9 +114,13 @@ late List<WorkEntry> _entries;
 final Map<int, List<WorkEntry>> _dayEntriesCache = {};
 final Map<int, List<WorkEntry>> _monthEntriesCache = {};
 bool _dayListStartedAtTop = true;
+bool _dayListStartedAtBottom = true;
 Drag? _verticalDrag;
 bool _showExitHint = false;
 Timer? _exitHintTimer;
+
+WorkEntry? _formEditingEntry;
+DateTime? _formTargetDate;
 
 final List<String> _monthNames = [
 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -167,7 +170,7 @@ super.dispose();
 }
 
 void _handleSystemBack() {
-if (_verticalPageIndex == 0) {
+if (_verticalPageIndex == 0 || _verticalPageIndex == 2) {
 _goToMainHome();
 return;
 }
@@ -306,27 +309,26 @@ curve: Curves.easeOutCubic,
 );
 }
 
-void _goToTopRow({int tabIndex = 0}) {
-_programmaticVerticalJump = true;
-if (_topRowController.hasClients) {
+void _goToTopRow({int? tabIndex}) {
+if (tabIndex != null && _topRowController.hasClients) {
 _topRowController.jumpToPage(tabIndex);
 }
 if (_verticalPageController.hasClients) {
-_verticalPageController
-.animateToPage(
+_verticalPageController.animateToPage(
 0,
 duration: const Duration(milliseconds: 240),
 curve: Curves.easeOutCubic,
-)
-.whenComplete(() => _programmaticVerticalJump = false);
-} else {
-_programmaticVerticalJump = false;
+);
 }
 }
 
 void _goToMainHome() {
+FocusManager.instance.primaryFocus?.unfocus();
 widget.onSettingsChanged();
-setState(() {});
+setState(() {
+_formEditingEntry = null;
+_formTargetDate = null;
+});
 if (_verticalPageController.hasClients) {
 _verticalPageController.animateToPage(
 1,
@@ -357,45 +359,7 @@ _rebuildCache();
 await StorageService.saveEntries(_entries);
 }
 
-void _openEntryForm({WorkEntry? existingEntry, DateTime? targetDate}) async {
-final dateToUse = existingEntry?.date ??
-targetDate ??
-_selectedDayForMonth(_currentVisibleMonth);
-
-final isDark = Theme.of(context).brightness == Brightness.dark;
-final result = await Navigator.push<Map<String, dynamic>>(
-  context,
-  PageRouteBuilder(
-    opaque: false,
-    transitionDuration: const Duration(milliseconds: 260),
-    reverseTransitionDuration: const Duration(milliseconds: 210),
-    pageBuilder: (context, animation, secondaryAnimation) => AddEntryScreen(
-      initialDate: dateToUse,
-      settings: widget.settings,
-      dayEntriesCache: _dayEntriesCache,
-      existingEntry: existingEntry,
-      underneathChild: _buildMainCalendarScaffold(isDark),
-    ),
-transitionsBuilder: (context, animation, secondaryAnimation, child) {
-final curved = CurvedAnimation(
-parent: animation,
-curve: Curves.easeOutCubic,
-reverseCurve: Curves.easeInCubic,
-);
-return FadeTransition(
-opacity: curved,
-child: SlideTransition(
-position: Tween<Offset>(
-begin: const Offset(0, 0.08),
-end: Offset.zero,
-).animate(curved),
-child: child,
-),
-);
-},
-),
-);
-if (result != null) {
+Future<void> _applyEntryFormResult(Map<String, dynamic> result) async {
 final List<WorkEntry> newEntries = result['entries'];
 final String? replacedId = result['replacedId'];
 final EntryType? savedType = result['savedType'];
@@ -408,6 +372,8 @@ _entries.removeWhere((e) => e.id == replacedId);
 }
 _entries.addAll(newEntries);
 _rebuildCache();
+_formEditingEntry = null;
+_formTargetDate = null;
 
 if (savedType == EntryType.regularShift &&
 savedHours != null &&
@@ -426,6 +392,43 @@ widget.onSettingsChanged();
 }
 });
 await StorageService.saveEntries(_entries);
+_goToMainHome();
+}
+
+void _openEntryForm({WorkEntry? existingEntry, DateTime? targetDate}) async {
+final dateToUse = existingEntry?.date ??
+targetDate ??
+_selectedDayForMonth(_currentVisibleMonth);
+
+if (widget.isMonthPreview) {
+final result = await Navigator.push<Map<String, dynamic>>(
+context,
+MaterialPageRoute(
+builder: (_) => AddEntryScreen(
+initialDate: dateToUse,
+settings: widget.settings,
+dayEntriesCache: _dayEntriesCache,
+existingEntry: existingEntry,
+),
+),
+);
+if (result != null) {
+await _applyEntryFormResult(result);
+}
+return;
+}
+
+setState(() {
+_formEditingEntry = existingEntry;
+_formTargetDate = dateToUse;
+});
+
+if (_verticalPageController.hasClients) {
+_verticalPageController.animateToPage(
+2,
+duration: const Duration(milliseconds: 240),
+curve: Curves.easeOutCubic,
+);
 }
 }
 
@@ -480,17 +483,6 @@ onPressed: () => _goToTopRow(tabIndex: 1),
 
 body: Stack(
 children: [
-Offstage(
-offstage: true,
-child: TickerMode(
-enabled: false,
-child: AddEntryScreen(
-initialDate: _baseMonth,
-settings: widget.settings,
-dayEntriesCache: _dayEntriesCache,
-),
-),
-),
 PageView.builder(
 controller: _pageController,
 physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
@@ -565,6 +557,9 @@ if (widget.isMonthPreview) {
 return _buildMainCalendarScaffold(isDark);
 }
 
+final initialFormDate =
+_formTargetDate ?? _selectedDayForMonth(_currentVisibleMonth);
+
 return PopScope(
 canPop: false,
 onPopInvokedWithResult: (didPop, result) {
@@ -576,18 +571,29 @@ controller: _verticalPageController,
 scrollDirection: Axis.vertical,
 physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
 allowImplicitScrolling: true,
-  onPageChanged: (idx) {
-    _verticalPageIndex = idx;
-    if (idx == 1) {
-      widget.onSettingsChanged();
-      setState(() {});
-    }
-  },
-  children: [
-    SettingsScreen(
-      pageController: _topRowController,
-      verticalPageController: _verticalPageController,
-      settings: widget.settings,
+onPageChanged: (idx) {
+final prevIdx = _verticalPageIndex;
+_verticalPageIndex = idx;
+if (idx == 1) {
+FocusManager.instance.primaryFocus?.unfocus();
+widget.onSettingsChanged();
+setState(() {
+if (prevIdx == 2) {
+_formEditingEntry = null;
+_formTargetDate = null;
+}
+});
+} else if (idx == 2 && prevIdx == 1 && _formEditingEntry == null) {
+setState(() {
+_formTargetDate = _selectedDayForMonth(_currentVisibleMonth);
+});
+}
+},
+children: [
+SettingsScreen(
+pageController: _topRowController,
+verticalPageController: _verticalPageController,
+settings: widget.settings,
 entries: _entries,
 dayEntriesCache: _dayEntriesCache,
 onSettingsChanged: () {
@@ -600,10 +606,19 @@ onSelectMonth: _openMonthFromStats,
 onClearDates: _handleClearDates,
 ),
 _buildMainCalendarScaffold(isDark),
+AddEntryScreen(
+initialDate: initialFormDate,
+settings: widget.settings,
+dayEntriesCache: _dayEntriesCache,
+existingEntry: _formEditingEntry,
+onSaveResult: _applyEntryFormResult,
+onClose: _goToMainHome,
+),
 ],
 ),
 );
 }
+
 
 String _capitalizeFirst(String s) {
 final t = s.trim();
@@ -715,6 +730,7 @@ fontSize: grp.exclude ? 13 : 12,
 ),
 );
 }
+
 
 return Column(
 children: [
@@ -837,64 +853,69 @@ fontSize: 13,
 ],
 ),
 ),
-  Expanded(
-    child: selectedDayEntries.isEmpty
-        ? const Center(
-      child: Text(
-        'Нет записей за этот день',
-        style:
-        TextStyle(color: Colors.grey, fontSize: 13),
-      ),
-    )
-        : NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (widget.isMonthPreview ||
-            !_verticalPageController.hasClients) {
-          return false;
-        }
-        if (notification is ScrollStartNotification &&
-            notification.metrics.axis == Axis.vertical) {
-          _dayListStartedAtTop =
-              notification.metrics.pixels <= 0.5;
-        } else if (notification
-        is OverscrollNotification &&
-            notification.metrics.axis == Axis.vertical &&
-            _dayListStartedAtTop &&
-            notification.overscroll < 0) {
-          final details = notification.dragDetails;
-          if (details != null) {
-            _verticalDrag ??= _verticalPageController
-                .position
-                .drag(
-              DragStartDetails(
-                globalPosition:
-                details.globalPosition,
-                localPosition: details.localPosition,
-              ),
-                  () => _verticalDrag = null,
-            );
-            _verticalDrag?.update(details);
-          }
-          return true;
-        } else if (notification
-        is ScrollEndNotification &&
-            _verticalDrag != null) {
-          final drag = _verticalDrag!;
-          _verticalDrag = null;
-          drag.end(
-            notification.dragDetails ??
-                DragEndDetails(primaryVelocity: 0),
-          );
-        }
-        return false;
-      },
-      child: _AnimatedDayEntriesList(
-        entries: selectedDayEntries,
-        itemBuilder: (entry) =>
-            _buildEntryTile(entry, isDark),
-      ),
-    ),
-  ),
+Expanded(
+child: selectedDayEntries.isEmpty
+? const Center(
+child: Text(
+'Нет записей за этот день',
+style:
+TextStyle(color: Colors.grey, fontSize: 13),
+),
+)
+: NotificationListener<ScrollNotification>(
+onNotification: (notification) {
+if (widget.isMonthPreview ||
+!_verticalPageController.hasClients) {
+return false;
+}
+if (notification is ScrollStartNotification &&
+notification.metrics.axis == Axis.vertical) {
+_dayListStartedAtTop =
+notification.metrics.pixels <= 0.5;
+_dayListStartedAtBottom =
+notification.metrics.pixels >=
+notification.metrics.maxScrollExtent -
+0.5;
+} else if (notification
+is OverscrollNotification &&
+notification.metrics.axis == Axis.vertical &&
+((_dayListStartedAtTop &&
+notification.overscroll < 0) ||
+(_dayListStartedAtBottom &&
+notification.overscroll > 0))) {
+final details = notification.dragDetails;
+if (details != null) {
+_verticalDrag ??= _verticalPageController
+.position
+.drag(
+DragStartDetails(
+globalPosition: details.globalPosition,
+localPosition: details.localPosition,
+),
+() => _verticalDrag = null,
+);
+_verticalDrag?.update(details);
+}
+return true;
+} else if (notification
+is ScrollEndNotification &&
+_verticalDrag != null) {
+final drag = _verticalDrag!;
+_verticalDrag = null;
+drag.end(
+notification.dragDetails ??
+DragEndDetails(primaryVelocity: 0),
+);
+}
+return false;
+},
+child: _AnimatedDayEntriesList(
+entries: selectedDayEntries,
+itemBuilder: (entry) =>
+_buildEntryTile(entry, isDark),
+),
+),
+),
 ],
 );
 },
@@ -903,6 +924,7 @@ fontSize: 13,
 ],
 );
 }
+
 
 Widget _buildWeekdayHeader() {
 final orderedDays = List.generate(7, (i) {
@@ -1049,6 +1071,7 @@ _openEntryForm(targetDate: cellDate);
 );
 }
 
+
 Widget _buildEntryTile(WorkEntry item, bool isDark) {
   String title;
   Color activeColor;
@@ -1170,6 +1193,7 @@ Widget _buildEntryTile(WorkEntry item, bool isDark) {
 }
 }
 
+
 class _AnimatedDayEntriesList extends StatefulWidget {
   final List<WorkEntry> entries;
   final Widget Function(WorkEntry entry) itemBuilder;
@@ -1237,89 +1261,90 @@ class _AnimatedDayEntriesListState extends State<_AnimatedDayEntriesList> {
 }
 
 class _FastDayCell extends StatelessWidget {
-  final int dayNumber;
-  final String subText;
-  final List<Color> dotColors;
-  final bool isSelected;
-  final bool isDark;
-  final VoidCallback onTapCell;
+final int dayNumber;
+final String subText;
+final List<Color> dotColors;
+final bool isSelected;
+final bool isDark;
+final VoidCallback onTapCell;
 
-  const _FastDayCell({
-    required this.dayNumber,
-    required this.subText,
-    required this.dotColors,
-    required this.isSelected,
-    required this.isDark,
-    required this.onTapCell,
-  });
+const _FastDayCell({
+required this.dayNumber,
+required this.subText,
+required this.dotColors,
+required this.isSelected,
+required this.isDark,
+required this.onTapCell,
+});
 
-  @override
-  Widget build(BuildContext context) {
-    final bgColor = isSelected
-        ? (isDark ? Colors.blue.withValues(alpha: 0.25) : Colors.blue.shade100)
-        : (isDark ? const Color(0xFF1A1E24) : Colors.grey.shade100);
+@override
+Widget build(BuildContext context) {
+final bgColor = isSelected
+? (isDark ? Colors.blue.withValues(alpha: 0.25) : Colors.blue.shade100)
+: (isDark ? const Color(0xFF1A1E24) : Colors.grey.shade100);
 
-    final borderColor = isSelected
-        ? Colors.blue
-        : (isDark ? Colors.grey.shade800 : Colors.grey.shade300);
+final borderColor = isSelected
+? Colors.blue
+: (isDark ? Colors.grey.shade800 : Colors.grey.shade300);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTapCell,
-      child: Container(
-        height: 46,
-        margin: const EdgeInsets.all(1.5),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(
-            color: borderColor,
-            width: isSelected ? 1.8 : 0.8,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              '$dayNumber',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            if (subText.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1),
-                child: Text(
-                  subText,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.clip,
-                  style: TextStyle(
-                    fontSize: 8.5,
-                    color: isDark ? Colors.grey.shade300 : Colors.black87,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            if (dotColors.isNotEmpty) ...[
-              const SizedBox(height: 1.5),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: dotColors.take(6).map((c) {
-                  return Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 0.8),
-                    width: 4.5,
-                    height: 4.5,
-                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
-                  );
-                }).toList(),
-              ),
-            ],
-          ],
+return GestureDetector(
+behavior: HitTestBehavior.opaque,
+onTap: onTapCell,
+child: Container(
+height: 46,
+margin: const EdgeInsets.all(1.5),
+decoration: BoxDecoration(
+color: bgColor,
+borderRadius: BorderRadius.circular(7),
+border: Border.all(
+color: borderColor,
+width: isSelected ? 1.8 : 0.8,
+),
+),
+child: Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Text(
+'$dayNumber',
+style: TextStyle(
+fontWeight: FontWeight.bold,
+fontSize: 12,
+color: isDark ? Colors.white : Colors.black87,
+),
+),
+
+  if (subText.isNotEmpty)
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      child: Text(
+        subText,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.clip,
+        style: TextStyle(
+          fontSize: 8.5,
+          color: isDark ? Colors.grey.shade300 : Colors.black87,
+          fontWeight: FontWeight.w600,
         ),
       ),
-    );
-  }
+    ),
+  if (dotColors.isNotEmpty) ...[
+    const SizedBox(height: 1.5),
+    Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: dotColors.take(6).map((c) {
+        return Container(
+          margin: const EdgeInsets.symmetric(horizontal: 0.8),
+          width: 4.5,
+          height: 4.5,
+          decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+        );
+      }).toList(),
+    ),
+  ],
+],
+),
+),
+);
+}
 }

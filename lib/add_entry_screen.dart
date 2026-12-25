@@ -1,14 +1,13 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'models.dart';
-import 'settings_screen.dart';
 
 class AddEntryScreen extends StatefulWidget {
   final DateTime initialDate;
   final AppSettings settings;
   final Map<int, List<WorkEntry>> dayEntriesCache;
   final WorkEntry? existingEntry;
-  final Widget? underneathChild;
+  final ValueChanged<Map<String, dynamic>>? onSaveResult;
+  final VoidCallback? onClose;
 
   const AddEntryScreen({
     super.key,
@@ -16,7 +15,8 @@ class AddEntryScreen extends StatefulWidget {
     required this.settings,
     required this.dayEntriesCache,
     this.existingEntry,
-    this.underneathChild,
+    this.onSaveResult,
+    this.onClose,
   });
 
   @override
@@ -44,11 +44,6 @@ late ScrollController _scrollController;
 late FocusNode _noteFocusNode;
 late FocusNode _payoutAmountFocusNode;
 final GlobalKey _noteFieldKey = GlobalKey();
-
-final PageController _dismissPageController = PageController(initialPage: 0);
-bool _dismissPopped = false;
-bool _dismissStartedAtBottom = true;
-Drag? _dismissDrag;
 
 final List<String> _monthNames = [
 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -109,6 +104,55 @@ _scrollController = ScrollController();
 _noteFocusNode = FocusNode()..addListener(_onBottomFieldFocus);
 _payoutAmountFocusNode = FocusNode()..addListener(_onBottomFieldFocus);
 }
+@override
+void didUpdateWidget(covariant AddEntryScreen oldWidget) {
+super.didUpdateWidget(oldWidget);
+if (widget.existingEntry != oldWidget.existingEntry ||
+widget.initialDate != oldWidget.initialDate) {
+final e = widget.existingEntry;
+final start = _normalize(e?.date ?? widget.initialDate);
+_pickerMonth = DateTime(start.year, start.month);
+_selectedDates = {start};
+_lastTappedDate = start;
+_selectedType = e?.type ?? EntryType.regularShift;
+if (e != null && e.type == EntryType.payout) {
+_selectedPayoutCategoryId = e.payoutCategoryId;
+_payoutSeparateRow = e.payoutSeparateRow;
+_payoutExcludeFromBalance = e.payoutSeparateRow && e.payoutExcludeFromBalance;
+_payoutAmountController.text = formatNumber(e.amount);
+if (e.accountingYear != null && e.accountingMonth != null) {
+_accountingYear = e.accountingYear!;
+_accountingMonth = e.accountingMonth!;
+} else {
+_setDefaultAccountingMonth(start);
+}
+} else {
+_selectedPayoutCategoryId = null;
+_payoutSeparateRow = false;
+_payoutExcludeFromBalance = false;
+_payoutAmountController.text = '';
+_setDefaultAccountingMonth(start);
+final initHours = e != null && e.hours > 0
+? e.hours
+: (_selectedType == EntryType.overtimeShift
+? widget.settings.lastOvertimeHours
+: widget.settings.lastRegularHours);
+final initRate = e != null && e.rate > 0
+? e.rate
+: (_selectedType == EntryType.overtimeShift
+? widget.settings.lastOvertimeRate
+: widget.settings.lastRegularRate);
+final initMult = e != null && e.type == EntryType.overtimeShift
+? 1.0
+: widget.settings.lastOvertimeMultiplier;
+_hoursController.text = formatNumber(initHours);
+_rateController.text = formatNumber(initRate);
+_multiplierController.text = formatNumber(initMult);
+}
+_noteController.text = e?.note ?? '';
+}
+}
+
 void _jumpToBottomNow() {
 WidgetsBinding.instance.addPostFrameCallback((_) {
 if (!mounted || !_scrollController.hasClients) return;
@@ -124,7 +168,6 @@ _jumpToBottomNow();
 
 @override
 void dispose() {
-_dismissPageController.dispose();
 _noteFocusNode.removeListener(_onBottomFieldFocus);
 _payoutAmountFocusNode.removeListener(_onBottomFieldFocus);
 _noteFocusNode.dispose();
@@ -168,7 +211,6 @@ final h = double.tryParse(_hoursController.text.replaceAll(',', '.')) ?? 0;
 final r = double.tryParse(_rateController.text.replaceAll(',', '.')) ?? 0;
 return h * r * _currentMultiplier;
 }
-
 Color _activeColorForType(EntryType type) {
 switch (type) {
 case EntryType.regularShift:
@@ -220,6 +262,16 @@ _selectedDates.add(norm);
 }
 });
 }
+
+void _finishWithResult(Map<String, dynamic> payload) {
+FocusManager.instance.primaryFocus?.unfocus();
+if (widget.onSaveResult != null) {
+widget.onSaveResult!(payload);
+} else {
+Navigator.pop(context, payload);
+}
+}
+
 void _save() {
 if (_selectedDates.isEmpty) return;
 final List<WorkEntry> created = [];
@@ -270,7 +322,7 @@ payoutCategoryName: catName,
 payoutSeparateRow: catSeparate,
 payoutExcludeFromBalance: catExclude,
 ));
-Navigator.pop(context, {'entries': created, 'replacedId': widget.existingEntry?.id});
+_finishWithResult({'entries': created, 'replacedId': widget.existingEntry?.id});
 } else {
 final hours = double.tryParse(_hoursController.text.replaceAll(',', '.')) ?? 0;
 final baseRate = double.tryParse(_rateController.text.replaceAll(',', '.')) ?? 0;
@@ -293,7 +345,7 @@ amount: hours * effectiveRate,
 note: _noteController.text.trim(),
 ));
 }
-Navigator.pop(context, {
+_finishWithResult({
 'entries': created,
 'replacedId': widget.existingEntry?.id,
 'savedType': _selectedType,
@@ -302,7 +354,6 @@ Navigator.pop(context, {
 });
 }
 }
-
 void _saveFromTemplate(ShiftTemplate tpl, EntryType targetType) {
 if (_selectedDates.isEmpty) return;
 final List<WorkEntry> created = [];
@@ -319,11 +370,12 @@ amount: tpl.hours * tpl.rate,
 note: _noteController.text.trim(),
 ));
 }
-Navigator.pop(context, {
+_finishWithResult({
 'entries': created,
 'replacedId': widget.existingEntry?.id,
 });
 }
+
 Widget _buildCompactCalendar(bool isDark) {
 final daysInMonth = DateUtils.getDaysInMonth(_pickerMonth.year, _pickerMonth.month);
 final rawWeekday = DateTime(_pickerMonth.year, _pickerMonth.month, 1).weekday;
@@ -583,6 +635,7 @@ contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 9),
 ),
 ),
 ),
+
 if (isOvertime) ...[
 Container(width: 0.8, color: borderColor),
 Expanded(
@@ -688,6 +741,7 @@ style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
 ),
 );
 }
+
 if (regTpl.enabled && ovTpl.enabled) {
 buttons.add(const SizedBox(width: 8));
 }
@@ -789,6 +843,7 @@ children: iconRight
 ),
 );
 }
+
 Widget _buildPayoutCategoriesRow(bool isDark) {
 final existing = widget.existingEntry;
 final List<({String id, String label})> items = [];
@@ -906,6 +961,7 @@ _payoutExcludeFromBalance = !_payoutExcludeFromBalance;
 ),
 );
 }
+
 Widget _buildNoteField(Color borderColor, bool isPayout) {
 return ConstrainedBox(
 key: _noteFieldKey,
@@ -953,59 +1009,7 @@ final isEditing = widget.existingEntry != null;
 final sym = widget.settings.currencySymbol;
 final activeColor = _activeColorForType(_selectedType);
 
-return NotificationListener<ScrollNotification>(
-onNotification: (notification) {
-if (!_dismissPageController.hasClients) return false;
-
-if (notification.depth == 0 && notification is ScrollEndNotification) {
-final page = _dismissPageController.page ?? 0.0;
-if (page >= 0.99 && !_dismissPopped && mounted) {
-_dismissPopped = true;
-final route = ModalRoute.of(context);
-if (route != null && route.isActive) {
-Navigator.of(context).removeRoute(route);
-}
-}
-return false;
-}
-
-if (notification.depth == 1 &&
-notification.metrics.axis == Axis.vertical) {
-if (notification is ScrollStartNotification) {
-_dismissStartedAtBottom = notification.metrics.pixels >=
-notification.metrics.maxScrollExtent - 1.0;
-} else if (notification is OverscrollNotification &&
-_dismissStartedAtBottom &&
-notification.overscroll > 0) {
-final details = notification.dragDetails;
-if (details != null) {
-_dismissDrag ??= _dismissPageController.position.drag(
-DragStartDetails(
-globalPosition: details.globalPosition,
-localPosition: details.localPosition,
-),
-() => _dismissDrag = null,
-);
-_dismissDrag?.update(details);
-}
-return true;
-} else if (notification is ScrollEndNotification &&
-_dismissDrag != null) {
-final drag = _dismissDrag!;
-_dismissDrag = null;
-drag.end(
-notification.dragDetails ?? DragEndDetails(primaryVelocity: 0),
-);
-}
-}
-return false;
-},
-child: PageView(
-controller: _dismissPageController,
-scrollDirection: Axis.vertical,
-physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
-children: [
-GestureDetector(
+return GestureDetector(
 behavior: HitTestBehavior.translucent,
 onHorizontalDragEnd: (details) {
 final dx = details.primaryVelocity ?? 0;
@@ -1022,6 +1026,12 @@ child: Scaffold(
 resizeToAvoidBottomInset: false,
 appBar: AppBar(
 toolbarHeight: 42,
+leading: widget.onClose != null
+? IconButton(
+icon: const Icon(Icons.arrow_back),
+onPressed: widget.onClose,
+)
+: null,
 title: Text(
 isEditing ? 'Редактирование' : 'Новая запись',
 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
@@ -1172,12 +1182,6 @@ onPressed: () => _changeAccountingMonth(1),
 ),
 ),
 ),
-),
-),
-  IgnorePointer(
-    child: widget.underneathChild ?? const SizedBox.expand(),
-  ),
-],
 ),
 );
 }
