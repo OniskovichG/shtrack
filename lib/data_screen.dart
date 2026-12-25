@@ -482,64 +482,61 @@ child: Text(_shortMonths[i], style: const TextStyle(fontSize: 11)),
 ),
 const SizedBox(height: 16),
 
-...months.map((m) {
-return Padding(
-padding: const EdgeInsets.only(bottom: 8),
-child: InkWell(
-borderRadius: BorderRadius.circular(20),
-onTap: widget.onSelectMonth == null
-? null
-: () async {
-await widget.onSelectMonth!(DateTime(_year, m.month, 1));
-if (mounted) setState(() {});
-},
-child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-decoration: BoxDecoration(
-color: m.hasActivity
-? cs.surfaceContainerLow
-: cs.surfaceContainerLow.withValues(alpha: 0.45),
-borderRadius: BorderRadius.circular(20),
-border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
-),
-child: Row(
-children: [
-  Expanded(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              _monthNames[m.month - 1],
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: m.hasActivity ? cs.onSurface : cs.onSurfaceVariant,
-              ),
-            ),
-            if (m.hasActivity && m.totalHours > 0) ...[
-              Text(
-                '  •  ${_fmtHours(m.totalHours)}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: cs.onSurfaceVariant,
+  ...months.where((m) => m.hasActivity).map((m) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: widget.onSelectMonth == null
+            ? null
+            : () async {
+          await widget.onSelectMonth!(DateTime(_year, m.month, 1));
+          if (mounted) setState(() {});
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          _monthNames[m.month - 1],
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        if (m.totalHours > 0) ...[
+                          Text(
+                            '  •  ${_fmtHours(m.totalHours)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      m.shiftDays > 0
+                          ? '${m.shiftDays} дн.  •  ${_fmtMoney(m.totalPay / m.shiftDays)}/дн.'
+                          : '${m.shiftDays} дн.',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ],
-        ),
-        if (m.hasActivity)
-          Text(
-            m.shiftDays > 0
-                ? '${m.shiftDays} дн.  •  ${_fmtMoney(m.totalPay / m.shiftDays)}/дн.'
-                : '${m.shiftDays} дн.',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-          ),
-      ],
-    ),
-  ),
 if (m.totalPay > 0 || (includeExtra && m.extraActivity > 0))
 Column(
 crossAxisAlignment: CrossAxisAlignment.end,
@@ -618,14 +615,13 @@ color: cs.onSurfaceVariant,
   OutlinedButton.icon(
     onPressed: widget.onOpenClearDates,
     style: OutlinedButton.styleFrom(
-      foregroundColor: Colors.red,
-      side: BorderSide(color: Colors.red.withValues(alpha: 0.6)),
+      foregroundColor: cs.onSurface,
       padding: const EdgeInsets.symmetric(vertical: 14),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
       ),
     ),
-    icon: const Icon(Icons.delete_sweep_outlined),
+    icon: const Icon(Icons.delete_sweep_outlined, color: Colors.red),
     label: const Text(
       'Очистить смены по дням',
       style: TextStyle(fontWeight: FontWeight.w600),

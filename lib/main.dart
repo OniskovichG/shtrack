@@ -103,7 +103,8 @@ static const int _initialPage = 1200;
 late final PageController _pageController;
 late final DateTime _baseMonth;
 
-late final ValueNotifier<DateTime> _selectedDateNotifier;
+final Map<int, DateTime> _selectedDayByMonth = {};
+late final ValueNotifier<int> _selectionVersion;
 late List<WorkEntry> _entries;
 
 final Map<int, List<WorkEntry>> _dayEntriesCache = {};
@@ -118,12 +119,28 @@ final List<String> _monthNames = [
 
 final List<String> _shortWeekDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
+DateTime _selectedDayForMonth(DateTime month) {
+final mk = _monthKey(month.year, month.month);
+return _selectedDayByMonth.putIfAbsent(
+mk,
+() => _defaultSelectedDayForMonth(month),
+);
+}
+DateTime get _currentVisibleMonth {
+final page = (_pageController.hasClients &&
+_pageController.position.hasContentDimensions)
+? (_pageController.page?.round() ?? _initialPage)
+: _initialPage;
+return _monthForPage(page);
+}
+
 @override
 void initState() {
 super.initState();
 final start = widget.initialMonth ?? DateTime.now();
 _baseMonth = DateTime(start.year, start.month);
-_selectedDateNotifier = ValueNotifier(_defaultSelectedDayForMonth(_baseMonth));
+_selectionVersion = ValueNotifier(0);
+_selectedDayForMonth(_baseMonth);
 _pageController = PageController(initialPage: _initialPage);
 _entries = List.of(widget.initialEntries);
 _rebuildCache();
@@ -133,7 +150,7 @@ _rebuildCache();
 void dispose() {
 _exitHintTimer?.cancel();
 _pageController.dispose();
-_selectedDateNotifier.dispose();
+_selectionVersion.dispose();
 super.dispose();
 }
 
@@ -159,7 +176,8 @@ throw Exception('Неверный формат файла резервной к�
 }
 
 if (decoded['settings'] is Map<String, dynamic>) {
-final loaded = AppSettings.fromJson(decoded['settings'] as Map<String, dynamic>);
+final loaded =
+AppSettings.fromJson(decoded['settings'] as Map<String, dynamic>);
 widget.settings
 ..themeMode = loaded.themeMode
 ..currencyType = loaded.currencyType
@@ -176,10 +194,10 @@ widget.settings
 ..overtimePreset2 = loaded.overtimePreset2
 ..regularTpl1 = loaded.regularTpl1
 ..regularTpl2 = loaded.regularTpl2
-  ..overtimeTpl1 = loaded.overtimeTpl1
-  ..overtimeTpl2 = loaded.overtimeTpl2
-  ..payoutCategories = loaded.payoutCategories
-  ..includeExtraIncomeInStats = loaded.includeExtraIncomeInStats;
+..overtimeTpl1 = loaded.overtimeTpl1
+..overtimeTpl2 = loaded.overtimeTpl2
+..payoutCategories = loaded.payoutCategories
+..includeExtraIncomeInStats = loaded.includeExtraIncomeInStats;
 widget.onSettingsChanged();
 }
 
@@ -258,7 +276,7 @@ return DateTime(month.year, month.month, 1 + diff);
 
 void _onPageChanged(int page) {
 final newMonth = _monthForPage(page);
-_selectedDateNotifier.value = _defaultSelectedDayForMonth(newMonth);
+_selectedDayForMonth(newMonth);
 }
 
 void _animateToMonthOffset(int offset) {
@@ -286,9 +304,13 @@ final keysToRemove = filterResult.dates.map(_dayKey).toSet();
 setState(() {
 _entries.removeWhere((e) {
 if (!keysToRemove.contains(_dayKey(e.date))) return false;
-if (e.type == EntryType.regularShift && filterResult.clearRegular) return true;
-if (e.type == EntryType.overtimeShift && filterResult.clearOvertime) return true;
-if (e.type == EntryType.payout && filterResult.clearPayouts) return true;
+if (e.type == EntryType.regularShift &&
+filterResult.clearRegular) return true;
+if (e.type == EntryType.overtimeShift &&
+filterResult.clearOvertime) return true;
+if (e.type == EntryType.payout && filterResult.clearPayouts) {
+return true;
+}
 return false;
 });
 _rebuildCache();
@@ -305,7 +327,9 @@ setState(() {});
 }
 
 void _openEntryForm({WorkEntry? existingEntry, DateTime? targetDate}) async {
-final dateToUse = existingEntry?.date ?? targetDate ?? _selectedDateNotifier.value;
+final dateToUse = existingEntry?.date ??
+targetDate ??
+_selectedDayForMonth(_currentVisibleMonth);
 
 final result = await Navigator.push<Map<String, dynamic>>(
 context,
@@ -351,12 +375,16 @@ _entries.removeWhere((e) => e.id == replacedId);
 _entries.addAll(newEntries);
 _rebuildCache();
 
-if (savedType == EntryType.regularShift && savedHours != null && savedRate != null) {
+if (savedType == EntryType.regularShift &&
+savedHours != null &&
+savedRate != null) {
 widget.settings.lastRegularHours = savedHours;
 widget.settings.lastRegularRate = savedRate;
 widget.settings.lastOvertimeRate = savedRate;
 widget.onSettingsChanged();
-} else if (savedType == EntryType.overtimeShift && savedHours != null && savedRate != null) {
+} else if (savedType == EntryType.overtimeShift &&
+savedHours != null &&
+savedRate != null) {
 widget.settings.lastOvertimeHours = savedHours;
 widget.settings.lastRegularRate = savedRate;
 widget.settings.lastOvertimeRate = savedRate;
@@ -406,9 +434,14 @@ _handleSystemBack();
 child: Scaffold(
 appBar: AppBar(
 toolbarHeight: 44,
-title: const Text('Учет смен и дохода', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+title: const Text(
+'Учет смен и дохода',
+style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+),
 centerTitle: true,
-backgroundColor: isDark ? const Color(0xFF14171C) : Theme.of(context).colorScheme.inversePrimary,
+backgroundColor: isDark
+? const Color(0xFF14171C)
+: Theme.of(context).colorScheme.inversePrimary,
 actions: widget.isMonthPreview
 ? null
 : [
@@ -452,7 +485,8 @@ opacity: _showExitHint ? 1.0 : 0.0,
 duration: const Duration(milliseconds: 200),
 child: Center(
 child: Container(
-padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+padding: const EdgeInsets.symmetric(
+horizontal: 16, vertical: 8),
 decoration: BoxDecoration(
 color: const Color(0xE622262C),
 borderRadius: BorderRadius.circular(20),
@@ -522,11 +556,15 @@ return null;
 }
 
 Widget _buildMonthPage(DateTime month, bool isDark) {
-final monthData = (_monthEntriesCache[_monthKey(month.year, month.month)] ?? const <WorkEntry>[])
+final monthData =
+(_monthEntriesCache[_monthKey(month.year, month.month)] ??
+const <WorkEntry>[])
 .where((e) => !e.isDisabled)
 .toList();
-final regularShifts = monthData.where((e) => e.type == EntryType.regularShift).toList();
-final overtimeShifts = monthData.where((e) => e.type == EntryType.overtimeShift).toList();
+final regularShifts =
+monthData.where((e) => e.type == EntryType.regularShift).toList();
+final overtimeShifts =
+monthData.where((e) => e.type == EntryType.overtimeShift).toList();
 
 final payouts = _entries.where((e) {
 if (e.isDisabled || e.type != EntryType.payout) return false;
@@ -536,15 +574,19 @@ return accY == month.year && accM == month.month;
 }).toList();
 
 final double regularSum = regularShifts.fold(0, (sum, e) => sum + e.amount);
-final double regularHours = regularShifts.fold(0, (sum, e) => sum + e.hours);
-final double overtimeSum = overtimeShifts.fold(0, (sum, e) => sum + e.amount);
-final double overtimeHours = overtimeShifts.fold(0, (sum, e) => sum + e.hours);
+final double regularHours =
+regularShifts.fold(0, (sum, e) => sum + e.hours);
+final double overtimeSum =
+overtimeShifts.fold(0, (sum, e) => sum + e.amount);
+final double overtimeHours =
+overtimeShifts.fold(0, (sum, e) => sum + e.hours);
 
 final double totalEarned = regularSum + overtimeSum;
 final double totalHours = regularHours + overtimeHours;
 
 double totalPaid = 0;
-final Map<String, ({String title, bool exclude, double sum})> separateGroups = {};
+final Map<String, ({String title, bool exclude, double sum})>
+separateGroups = {};
 
 for (final p in payouts) {
 if (!p.payoutExcludeFromBalance) {
@@ -609,7 +651,9 @@ padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
 decoration: BoxDecoration(
 color: isDark ? const Color(0xFF161B22) : Colors.blue.shade50,
 borderRadius: BorderRadius.circular(10),
-border: Border.all(color: isDark ? Colors.blue.shade900 : Colors.blue.shade200),
+border: Border.all(
+color: isDark ? Colors.blue.shade900 : Colors.blue.shade200,
+),
 ),
 child: Column(
 children: [
@@ -648,7 +692,9 @@ Text(
 style: TextStyle(
 color: isFullyPaid
 ? greenColor
-: (isDark ? Colors.grey.shade400 : Colors.grey.shade700),
+: (isDark
+? Colors.grey.shade400
+: Colors.grey.shade700),
 fontWeight: FontWeight.w600,
 fontSize: 13,
 ),
@@ -673,7 +719,10 @@ onPressed: () => _animateToMonthOffset(-1),
 ),
 Text(
 '${_monthNames[month.month - 1]} ${month.year}',
-style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+style: const TextStyle(
+fontSize: 16,
+fontWeight: FontWeight.bold,
+),
 ),
 IconButton(
 icon: const Icon(Icons.chevron_right, size: 22),
@@ -686,43 +735,54 @@ onPressed: () => _animateToMonthOffset(1),
 ),
 _buildWeekdayHeader(),
 const SizedBox(height: 2),
+Expanded(
+child: ValueListenableBuilder<int>(
+valueListenable: _selectionVersion,
+builder: (context, _, __) {
+final displayDate = _selectedDayForMonth(month);
+final selectedDayEntries =
+_dayEntriesCache[_dayKey(displayDate)] ?? const <WorkEntry>[];
+
+return Column(
+children: [
 RepaintBoundary(
-child: _buildCalendarGrid(month, isDark),
+child: _buildCalendarGrid(month, displayDate, isDark),
 ),
 const Divider(height: 8),
-ValueListenableBuilder<DateTime>(
-valueListenable: _selectedDateNotifier,
-builder: (context, selectedDate, _) {
-final isDateInThisMonth = selectedDate.year == month.year && selectedDate.month == month.month;
-final displayDate = isDateInThisMonth ? selectedDate : _defaultSelectedDayForMonth(month);
-final selectedDayEntries = _dayEntriesCache[_dayKey(displayDate)] ?? const <WorkEntry>[];
-
-return Expanded(
-child: Column(
-children: [
 Padding(
-padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+padding:
+const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
 child: Row(
 children: [
 Text(
 'Записи за ${displayDate.day}.${displayDate.month.toString().padLeft(2, '0')}.${displayDate.year}:',
-style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+style: const TextStyle(
+fontWeight: FontWeight.bold,
+fontSize: 13,
+),
 ),
 ],
 ),
 ),
 Expanded(
 child: selectedDayEntries.isEmpty
-? const Center(child: Text('Нет записей за этот день', style: TextStyle(color: Colors.grey, fontSize: 13)))
+? const Center(
+child: Text(
+'Нет записей за этот день',
+style:
+TextStyle(color: Colors.grey, fontSize: 13),
+),
+)
 : _AnimatedDayEntriesList(
 entries: selectedDayEntries,
-itemBuilder: (entry) => _buildEntryTile(entry, isDark),
+itemBuilder: (entry) =>
+_buildEntryTile(entry, isDark),
 ),
 ),
 ],
-),
 );
 },
+),
 ),
 ],
 );
@@ -740,7 +800,14 @@ child: Row(
 children: orderedDays
 .map((d) => Expanded(
 child: Center(
-child: Text(d, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 12)),
+child: Text(
+d,
+style: const TextStyle(
+fontWeight: FontWeight.bold,
+color: Colors.grey,
+fontSize: 12,
+),
+),
 ),
 ))
 .toList(),
@@ -748,17 +815,35 @@ child: Text(d, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors
 );
 }
 
-Widget _statRow(String label, String value, Color color, {bool isBold = false}) {
+Widget _statRow(String label, String value, Color color,
+{bool isBold = false}) {
 return Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
-Text(label, style: TextStyle(fontWeight: isBold ? FontWeight.bold : FontWeight.normal, fontSize: 13)),
-Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: isBold ? 15 : 13)),
+Text(
+label,
+style: TextStyle(
+fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+fontSize: 13,
+),
+),
+Text(
+value,
+style: TextStyle(
+color: color,
+fontWeight: FontWeight.bold,
+fontSize: isBold ? 15 : 13,
+),
+),
 ],
 );
 }
 
-Widget _buildCalendarGrid(DateTime month, bool isDark) {
+Widget _buildCalendarGrid(
+DateTime month,
+DateTime selectedDate,
+bool isDark,
+) {
 final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
 final rawWeekday = DateTime(month.year, month.month, 1).weekday;
 final offset = (rawWeekday - widget.settings.firstDayOfWeek + 7) % 7;
@@ -766,6 +851,7 @@ final totalCells = daysInMonth + offset;
 final rowCount = (totalCells / 7).ceil();
 final sym = widget.settings.currencySymbol;
 final mode = widget.settings.cellDisplayMode;
+final mk = _monthKey(month.year, month.month);
 
 return Padding(
 padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -780,7 +866,8 @@ return const Expanded(child: SizedBox(height: 46));
 
 final dayNumber = index - offset + 1;
 final cellDate = DateTime(month.year, month.month, dayNumber);
-final dayEntries = (_dayEntriesCache[_dayKey(cellDate)] ?? const <WorkEntry>[])
+final dayEntries =
+(_dayEntriesCache[_dayKey(cellDate)] ?? const <WorkEntry>[])
 .where((e) => !e.isDisabled);
 
 final List<Color> dotColors = [];
@@ -805,7 +892,8 @@ String cellSubText = '';
 if (dayIncome > 0 || dayHours > 0) {
 switch (mode) {
 case CellDisplayMode.hoursAndAmount:
-cellSubText = '${formatNumber(dayHours)}/${formatNumber(dayIncome)}$sym';
+cellSubText =
+'${formatNumber(dayHours)}/${formatNumber(dayIncome)}$sym';
 break;
 case CellDisplayMode.amountOnly:
 cellSubText = '${formatNumber(dayIncome)}$sym';
@@ -819,15 +907,10 @@ break;
 }
 }
 
-return Expanded(
-child: ValueListenableBuilder<DateTime>(
-valueListenable: _selectedDateNotifier,
-builder: (context, selectedDate, _) {
-final isSelected = cellDate.year == selectedDate.year &&
-cellDate.month == selectedDate.month &&
-cellDate.day == selectedDate.day;
+final isSelected = cellDate.day == selectedDate.day;
 
-return _FastDayCell(
+return Expanded(
+child: _FastDayCell(
 dayNumber: dayNumber,
 subText: cellSubText,
 dotColors: dotColors,
@@ -835,12 +918,11 @@ isSelected: isSelected,
 isDark: isDark,
 onTapCell: () {
 if (!isSelected) {
-_selectedDateNotifier.value = cellDate;
+_selectedDayByMonth[mk] = cellDate;
+_selectionVersion.value++;
 } else {
 _openEntryForm(targetDate: cellDate);
 }
-},
-);
 },
 ),
 );
@@ -852,113 +934,123 @@ _openEntryForm(targetDate: cellDate);
 }
 
 Widget _buildEntryTile(WorkEntry item, bool isDark) {
-  String title;
-  Color activeColor;
-  String subtitle;
-  final sym = widget.settings.currencySymbol;
-  final disabled = item.isDisabled;
+String title;
+Color activeColor;
+String subtitle;
+final sym = widget.settings.currencySymbol;
+final disabled = item.isDisabled;
 
-  switch (item.type) {
-    case EntryType.regularShift:
-      title = 'Основная смена';
-      activeColor = Colors.blue;
-      subtitle = '${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
-      break;
-    case EntryType.overtimeShift:
-      title = 'Переработка';
-      activeColor = Colors.orange;
-      subtitle = '${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
-      break;
-    case EntryType.payout:
-      final catName = _resolvePayoutCategoryName(item);
-      title = catName != null ? 'Выплата (${_capitalizeFirst(catName)})' : 'Выплата зарплаты';
-      activeColor = Colors.green;
-      final accM = item.accountingMonth ?? item.date.month;
-      final accY = item.accountingYear ?? item.date.year;
-      final accLabel = 'за ${_monthNames[accM - 1].toLowerCase()} $accY';
-      subtitle = item.note.isNotEmpty ? '${item.note} ($accLabel)' : 'Учет $accLabel';
-      break;
-  }
+switch (item.type) {
+case EntryType.regularShift:
+title = 'Основная смена';
+activeColor = Colors.blue;
+subtitle =
+'${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
+break;
+case EntryType.overtimeShift:
+title = 'Переработка';
+activeColor = Colors.orange;
+subtitle =
+'${formatNumber(item.hours)} ч. × ${formatNumber(item.rate)} $sym/ч';
+break;
+case EntryType.payout:
+final catName = _resolvePayoutCategoryName(item);
+title = catName != null
+? 'Выплата (${_capitalizeFirst(catName)})'
+: 'Выплата зарплаты';
+activeColor = Colors.green;
+final accM = item.accountingMonth ?? item.date.month;
+final accY = item.accountingYear ?? item.date.year;
+final accLabel = 'за ${_monthNames[accM - 1].toLowerCase()} $accY';
+subtitle = item.note.isNotEmpty
+? '${item.note} ($accLabel)'
+: 'Учет $accLabel';
+break;
+}
 
-  final mutedGrey = isDark ? Colors.grey.shade600 : Colors.grey.shade500;
-  final badgeColor = disabled ? mutedGrey : activeColor;
-  final titleColor = disabled
-      ? mutedGrey
-      : (isDark ? Colors.white : Colors.black);
-  final subtitleColor = disabled
-      ? mutedGrey
-      : (isDark ? Colors.grey.shade400 : Colors.grey.shade700);
-  final amountColor = disabled ? mutedGrey : activeColor;
+final mutedGrey = isDark ? Colors.grey.shade600 : Colors.grey.shade500;
+final badgeColor = disabled ? mutedGrey : activeColor;
+final titleColor = disabled
+? mutedGrey
+: (isDark ? Colors.white : Colors.black);
+final subtitleColor = disabled
+? mutedGrey
+: (isDark ? Colors.grey.shade400 : Colors.grey.shade700);
+final amountColor = disabled ? mutedGrey : activeColor;
 
-  return InkWell(
-    onTap: disabled
-        ? () => _restoreDisabledEntry(item)
-        : () => _openEntryForm(existingEntry: item),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-      child: Row(
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 280),
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(
-              color: badgeColor,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 280),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: titleColor,
-                  ),
-                  child: Text(title),
-                ),
-                AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 280),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: subtitleColor,
-                  ),
-                  child: Text(
-                    subtitle + (item.note.isNotEmpty && item.type != EntryType.payout ? ' (${item.note})' : ''),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          AnimatedDefaultTextStyle(
-            duration: const Duration(milliseconds: 280),
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 14,
-              color: amountColor,
-            ),
-            child: Text('${formatNumber(item.amount)} $sym'),
-          ),
-          IconButton(
-            icon: Icon(
-              Icons.delete_outline,
-              color: disabled ? Colors.red.shade400 : Colors.red,
-              size: 19,
-            ),
-            padding: const EdgeInsets.only(left: 6),
-            constraints: const BoxConstraints(),
-            onPressed: () => _onTrashPressed(item),
-          ),
-        ],
-      ),
+return InkWell(
+onTap: disabled
+? () => _restoreDisabledEntry(item)
+: () => _openEntryForm(existingEntry: item),
+child: Padding(
+padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+child: Row(
+children: [
+AnimatedContainer(
+duration: const Duration(milliseconds: 280),
+width: 12,
+height: 12,
+decoration: BoxDecoration(
+color: badgeColor,
+shape: BoxShape.circle,
+),
+),
+const SizedBox(width: 10),
+Expanded(
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+AnimatedDefaultTextStyle(
+duration: const Duration(milliseconds: 280),
+style: TextStyle(
+fontWeight: FontWeight.bold,
+fontSize: 13,
+color: titleColor,
+),
+child: Text(title),
+),
+AnimatedDefaultTextStyle(
+duration: const Duration(milliseconds: 280),
+style: TextStyle(
+fontSize: 11,
+color: subtitleColor,
+),
+  child: Text(
+    subtitle +
+        (item.note.isNotEmpty &&
+            item.type != EntryType.payout
+            ? ' (${item.note})'
+            : ''),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  ),
+),
+],
+),
+),
+  AnimatedDefaultTextStyle(
+    duration: const Duration(milliseconds: 280),
+    style: TextStyle(
+      fontWeight: FontWeight.bold,
+      fontSize: 14,
+      color: amountColor,
     ),
-  );
+    child: Text('${formatNumber(item.amount)} $sym'),
+  ),
+  IconButton(
+    icon: Icon(
+      Icons.delete_outline,
+      color: disabled ? Colors.red.shade400 : Colors.red,
+      size: 19,
+    ),
+    padding: const EdgeInsets.only(left: 6),
+    constraints: const BoxConstraints(),
+    onPressed: () => _onTrashPressed(item),
+  ),
+],
+),
+),
+);
 }
 }
 
@@ -972,7 +1064,8 @@ class _AnimatedDayEntriesList extends StatefulWidget {
   });
 
   @override
-  State<_AnimatedDayEntriesList> createState() => _AnimatedDayEntriesListState();
+  State<_AnimatedDayEntriesList> createState() =>
+      _AnimatedDayEntriesListState();
 }
 
 class _AnimatedDayEntriesListState extends State<_AnimatedDayEntriesList> {
@@ -991,7 +1084,8 @@ class _AnimatedDayEntriesListState extends State<_AnimatedDayEntriesList> {
   void didUpdateWidget(covariant _AnimatedDayEntriesList oldWidget) {
     super.didUpdateWidget(oldWidget);
     _prevIndexById = {
-      for (int i = 0; i < oldWidget.entries.length; i++) oldWidget.entries[i].id: i,
+      for (int i = 0; i < oldWidget.entries.length; i++)
+        oldWidget.entries[i].id: i,
     };
   }
 

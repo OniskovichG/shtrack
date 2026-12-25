@@ -6,16 +6,14 @@ enum ExportHoursMode { none, combined, split }
 enum ExportPayMode { none, combined, split }
 
 class ExcelExportConfig {
-  final int year;
-  final List<int> months;
+  final Map<int, List<int>> monthsByYear;
   final ExportHoursMode hoursMode;
   final ExportPayMode payMode;
   final bool includePayouts;
   final bool includeTotalsColumn;
 
   const ExcelExportConfig({
-    required this.year,
-    required this.months,
+    required this.monthsByYear,
     this.hoursMode = ExportHoursMode.combined,
     this.payMode = ExportPayMode.combined,
     this.includePayouts = true,
@@ -112,39 +110,48 @@ sheetSb.writeln('<worksheet xmlns="$nsMain" xmlns:r="$nsRel">');
 sheetSb.writeln('<sheetViews><sheetView showGridLines="1" workbookViewId="0"/></sheetViews>');
 sheetSb.writeln('<sheetFormatPr baseColWidth="7" defaultColWidth="7.5" defaultRowHeight="19" customHeight="1"/>');
 
-final sortedMonths = [...config.months]..sort();
-final int maxDays = sortedMonths
-.map((m) => DateTime(config.year, m + 1, 0).day)
-.reduce((a, b) => a > b ? a : b);
+final List<({int year, int month})> periods = [];
+final sortedYears = config.monthsByYear.keys.toList()..sort();
+for (final y in sortedYears) {
+  final ms = [...(config.monthsByYear[y] ?? const <int>[])]..sort();
+  for (final m in ms) {
+    periods.add((year: y, month: m));
+  }
+}
+
+final int maxDays = periods
+    .map((p) => DateTime(p.year, p.month + 1, 0).day)
+    .reduce((a, b) => a > b ? a : b);
 
 sheetSb.writeln('<cols>');
 sheetSb.writeln('<col min="1" max="1" width="24" customWidth="1"/>');
 for (int c = 2; c <= maxDays + 1; c++) {
-sheetSb.writeln('<col min="$c" max="$c" width="7.5" customWidth="1"/>');
+  sheetSb.writeln('<col min="$c" max="$c" width="7.5" customWidth="1"/>');
 }
 if (config.includeTotalsColumn) {
-final totalColIdx = maxDays + 2;
-sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1"/>');
+  final totalColIdx = maxDays + 2;
+  sheetSb.writeln('<col min="$totalColIdx" max="$totalColIdx" width="12" customWidth="1"/>');
 }
 sheetSb.writeln('</cols>');
 sheetSb.writeln('<sheetData>');
 
 int currentRow = 1;
 
-for (int mIdx = 0; mIdx < sortedMonths.length; mIdx++) {
-final month = sortedMonths[mIdx];
-final isLastMonth = mIdx == sortedMonths.length - 1;
-final daysInMonth = DateTime(config.year, month + 1, 0).day;
-final totalCols = 1 + maxDays + (config.includeTotalsColumn ? 1 : 0);
+for (int mIdx = 0; mIdx < periods.length; mIdx++) {
+  final year = periods[mIdx].year;
+  final month = periods[mIdx].month;
+  final isLastMonth = mIdx == periods.length - 1;
+  final daysInMonth = DateTime(year, month + 1, 0).day;
+  final totalCols = 1 + maxDays + (config.includeTotalsColumn ? 1 : 0);
 
-final isWeekendDay = List<bool>.generate(daysInMonth + 1, (d) {
-if (d == 0) return false;
-final wd = DateTime(config.year, month, d).weekday;
-return wd == DateTime.saturday || wd == DateTime.sunday;
-});
+  final isWeekendDay = List<bool>.generate(daysInMonth + 1, (d) {
+    if (d == 0) return false;
+    final wd = DateTime(year, month, d).weekday;
+    return wd == DateTime.saturday || wd == DateTime.sunday;
+  });
 
-sheetSb.writeln('<row r="$currentRow" ht="24" customHeight="1">');
-sheetSb.writeln(_inlineStrCell(_cellRef(1, currentRow), '${_monthNames[month - 1]} ${config.year}', 1));
+  sheetSb.writeln('<row r="$currentRow" ht="24" customHeight="1">');
+  sheetSb.writeln(_inlineStrCell(_cellRef(1, currentRow), '${_monthNames[month - 1]} $year', 1));
 for (int c = 2; c <= totalCols; c++) {
 sheetSb.writeln('<c r="${_cellRef(c, currentRow)}" s="1"/>');
 }
@@ -210,62 +217,62 @@ final notePart = parts.isNotEmpty ? ' (${parts.join(', ')})' : '';
 return 'Выплачено ${_fmtDate(p.date)}: ${_fmtNum(p.amount)} ${settings.currencySymbol}$notePart';
 }
 
-for (final e in entries) {
-if (e.isDisabled) continue;
-if (e.type == EntryType.payout) {
-final targetYear = e.accountingYear ?? e.date.year;
-final targetMonth = e.accountingMonth ?? e.date.month;
-if (targetYear == config.year && targetMonth == month) {
-final countsToMain = !e.payoutExcludeFromBalance;
-final isSep = e.payoutSeparateRow;
-String? sepKey;
-if (isSep) {
-final title = resolveCatLabel(e) ?? 'Категория';
-sepKey = '${title}_${e.payoutExcludeFromBalance}';
-sepGroups.putIfAbsent(
-sepKey,
-() => (
-title: title,
-exclude: e.payoutExcludeFromBalance,
-values: List<double>.filled(daysInMonth + 1, 0),
-notes: List.generate(daysInMonth + 1, (_) => <String>[]),
-shifted: <WorkEntry>[],
-),
-);
-}
+  for (final e in entries) {
+    if (e.isDisabled) continue;
+    if (e.type == EntryType.payout) {
+      final targetYear = e.accountingYear ?? e.date.year;
+      final targetMonth = e.accountingMonth ?? e.date.month;
+      if (targetYear == year && targetMonth == month) {
+        final countsToMain = !e.payoutExcludeFromBalance;
+        final isSep = e.payoutSeparateRow;
+        String? sepKey;
+        if (isSep) {
+          final title = resolveCatLabel(e) ?? 'Категория';
+          sepKey = '${title}_${e.payoutExcludeFromBalance}';
+          sepGroups.putIfAbsent(
+            sepKey,
+                () => (
+            title: title,
+            exclude: e.payoutExcludeFromBalance,
+            values: List<double>.filled(daysInMonth + 1, 0),
+            notes: List.generate(daysInMonth + 1, (_) => <String>[]),
+            shifted: <WorkEntry>[],
+            ),
+          );
+        }
 
-if (e.date.year == config.year && e.date.month == month) {
-final d = e.date.day;
-if (countsToMain) {
-payouts[d] += e.amount;
-final cmt = formatPayoutComment(e);
-if (cmt != _fmtNum(e.amount)) {
-dayNoteLines[d].add(cmt);
-}
-}
-if (sepKey != null) {
-final grp = sepGroups[sepKey]!;
-grp.values[d] += e.amount;
-if (e.note.isNotEmpty) {
-grp.notes[d].add(formatPayoutComment(e, includeCategoryName: false));
-}
-}
-} else {
-if (countsToMain) shiftedPayouts.add(e);
-if (sepKey != null) sepGroups[sepKey]!.shifted.add(e);
-}
-}
-} else if (e.date.year == config.year && e.date.month == month) {
-final d = e.date.day;
-if (e.type == EntryType.regularShift) {
-regHours[d] += e.hours;
-regPay[d] += e.amount;
-} else if (e.type == EntryType.overtimeShift) {
-otHours[d] += e.hours;
-otPay[d] += e.amount;
-}
-}
-}
+        if (e.date.year == year && e.date.month == month) {
+          final d = e.date.day;
+          if (countsToMain) {
+            payouts[d] += e.amount;
+            final cmt = formatPayoutComment(e);
+            if (cmt != _fmtNum(e.amount)) {
+              dayNoteLines[d].add(cmt);
+            }
+          }
+          if (sepKey != null) {
+            final grp = sepGroups[sepKey]!;
+            grp.values[d] += e.amount;
+            if (e.note.isNotEmpty) {
+              grp.notes[d].add(formatPayoutComment(e, includeCategoryName: false));
+            }
+          }
+        } else {
+          if (countsToMain) shiftedPayouts.add(e);
+          if (sepKey != null) sepGroups[sepKey]!.shifted.add(e);
+        }
+      }
+    } else if (e.date.year == year && e.date.month == month) {
+      final d = e.date.day;
+      if (e.type == EntryType.regularShift) {
+        regHours[d] += e.hours;
+        regPay[d] += e.amount;
+      } else if (e.type == EntryType.overtimeShift) {
+        otHours[d] += e.hours;
+        otPay[d] += e.amount;
+      }
+    }
+  }
 
 void applyShifted(
 List<WorkEntry> shiftedList,
@@ -380,13 +387,17 @@ sheetSb.writeln('<legacyDrawing r:id="rId1"/>');
 
 sheetSb.writeln('</worksheet>');
 
+final sheetTitle = sortedYears.length == 1
+    ? 'Отчёт ${sortedYears.first}'
+    : 'Отчёт ${sortedYears.first}-${sortedYears.last}';
+
 final files = <String, String>{
-'[Content_Types].xml': _buildContentTypesXml(hasComments: comments.isNotEmpty),
-'_rels/.rels': _buildRootRelsXml(),
-'xl/workbook.xml': _buildWorkbookXml('Отчёт ${config.year}'),
-'xl/_rels/workbook.xml.rels': _buildWorkbookRelsXml(),
-'xl/styles.xml': _buildStylesXml(),
-'xl/worksheets/sheet1.xml': sheetSb.toString(),
+  '[Content_Types].xml': _buildContentTypesXml(hasComments: comments.isNotEmpty),
+  '_rels/.rels': _buildRootRelsXml(),
+  'xl/workbook.xml': _buildWorkbookXml(sheetTitle),
+  'xl/_rels/workbook.xml.rels': _buildWorkbookRelsXml(),
+  'xl/styles.xml': _buildStylesXml(),
+  'xl/worksheets/sheet1.xml': sheetSb.toString(),
 };
 
 if (comments.isNotEmpty) {

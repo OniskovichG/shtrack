@@ -19,162 +19,332 @@ class ExcelExportSheet extends StatefulWidget {
 }
 
 class _ExcelExportSheetState extends State<ExcelExportSheet> {
-late int _year;
-late Set<int> _selectedMonths;
-ExportHoursMode _hoursMode = ExportHoursMode.combined;
-ExportPayMode _payMode = ExportPayMode.combined;
-bool _includePayouts = true;
-bool _includeTotals = true;
+  late int _year;
+  final Map<int, Set<int>> _selectedByYear = {};
+  ExportHoursMode _hoursMode = ExportHoursMode.combined;
+  ExportPayMode _payMode = ExportPayMode.combined;
+  bool _includePayouts = true;
+  bool _includeTotals = true;
 
-static const List<String> _shortMonths = [
-'Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн',
-'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек',
-];
+  static const List<String> _shortMonths = [
+    'Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн',
+    'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек',
+  ];
 
-@override
-void initState() {
-super.initState();
-_year = widget.initialYear;
-final now = DateTime.now();
-_selectedMonths = {_year == now.year ? now.month : 1};
+  Set<int> _monthsForYear(int year) {
+    return _selectedByYear.putIfAbsent(year, () {
+      final now = DateTime.now();
+      return year == now.year ? {now.month} : <int>{};
+    });
+  }
+
+  Set<int> get _currentYearMonths => _monthsForYear(_year);
+
+  int get _totalSelectedCount =>
+      _selectedByYear.values.fold(0, (sum, set) => sum + set.length);
+
+  @override
+  void initState() {
+    super.initState();
+    _year = widget.initialYear;
+    _monthsForYear(_year);
+  }
+
+Widget _oneLineText(String text) {
+  return Text(
+    text,
+    maxLines: 1,
+    softWrap: false,
+    overflow: TextOverflow.visible,
+    style: const TextStyle(fontSize: 13),
+  );
 }
 
-Future<void> _runExport() async {
-  if (_selectedMonths.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Выберите хотя бы один месяц')),
-    );
-    return;
-  }
-  if (_hoursMode == ExportHoursMode.none &&
-      _payMode == ExportPayMode.none &&
-      !_includePayouts) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Включите хотя бы одну строку данных')),
-    );
-    return;
-  }
-
-  final config = ExcelExportConfig(
-    year: _year,
-    months: _selectedMonths.toList(),
-    hoursMode: _hoursMode,
-    payMode: _payMode,
-    includePayouts: _includePayouts,
-    includeTotalsColumn: _includeTotals,
+ButtonStyle _compactSegmentStyle() {
+  return ButtonStyle(
+    padding: WidgetStateProperty.all(
+      const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+    ),
+    visualDensity: VisualDensity.compact,
   );
+}
 
-  final xlsxEntries = ExportService.generateXlsxFiles(
-    entries: widget.entries,
-    settings: widget.settings,
-    config: config,
+Widget _compactSwitchRow({
+  required String title,
+  required bool value,
+  required ValueChanged<bool> onChanged,
+}) {
+  return InkWell(
+    borderRadius: BorderRadius.circular(12),
+    onTap: () => onChanged(!value),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 14.5),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            height: 30,
+            child: Transform.scale(
+              scale: 0.82,
+              alignment: Alignment.centerRight,
+              child: Switch(
+                value: value,
+                onChanged: onChanged,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
+}
 
-  final fileName = 'tabel_${_year}_${_selectedMonths.length}m.xlsx';
-  try {
-    await ExportService.shareZipFile(
-      fileName: fileName,
-      entries: xlsxEntries,
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    );
-    if (mounted) Navigator.pop(context);
-  } catch (e) {
-    if (mounted) {
+  Future<void> _runExport() async {
+    final activeYears = _selectedByYear.entries
+        .where((e) => e.value.isNotEmpty)
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    if (activeYears.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ошибка экспорта: $e')),
+        const SnackBar(content: Text('Выберите хотя бы один месяц')),
       );
+      return;
+    }
+    if (_hoursMode == ExportHoursMode.none &&
+        _payMode == ExportPayMode.none &&
+        !_includePayouts) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Включите хотя бы одну строку данных')),
+      );
+      return;
+    }
+
+    final config = ExcelExportConfig(
+      monthsByYear: {
+        for (final entry in activeYears) entry.key: entry.value.toList(),
+      },
+      hoursMode: _hoursMode,
+      payMode: _payMode,
+      includePayouts: _includePayouts,
+      includeTotalsColumn: _includeTotals,
+    );
+
+    final xlsxEntries = ExportService.generateXlsxFiles(
+      entries: widget.entries,
+      settings: widget.settings,
+      config: config,
+    );
+
+    final totalMonths = _totalSelectedCount;
+    final fileName = activeYears.length == 1
+        ? 'tabel_${activeYears.first.key}_${totalMonths}m.xlsx'
+        : 'tabel_${activeYears.first.key}-${activeYears.last.key}_${totalMonths}m.xlsx';
+
+    try {
+      await ExportService.shareZipFile(
+        fileName: fileName,
+        entries: xlsxEntries,
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ошибка экспорта: $e')),
+        );
+      }
     }
   }
-}
 
-@override
-Widget build(BuildContext context) {
-return SafeArea(
-child: Padding(
-padding: EdgeInsets.fromLTRB(
-16,
-12,
-16,
-16 + MediaQuery.of(context).viewInsets.bottom,
-),
-child: SingleChildScrollView(
-child: Column(
-mainAxisSize: MainAxisSize.min,
-crossAxisAlignment: CrossAxisAlignment.stretch,
-children: [
-Row(
-mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: [
-const Text(
-'Экспорт табеля в Excel',
-style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-),
-Row(
-children: [
-IconButton(
-icon: const Icon(Icons.chevron_left),
-onPressed: () => setState(() => _year--),
-),
-Text(
-'$_year',
-style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-),
-IconButton(
-icon: const Icon(Icons.chevron_right),
-onPressed: () => setState(() => _year++),
-),
-],
-),
-],
-),
-const SizedBox(height: 8),
-Row(
-mainAxisAlignment: MainAxisAlignment.spaceBetween,
-children: [
-const Text('Месяцы:', style: TextStyle(fontWeight: FontWeight.w600)),
-TextButton(
-onPressed: () {
-setState(() {
-if (_selectedMonths.length == 12) {
-_selectedMonths = {DateTime.now().month};
-} else {
-_selectedMonths = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-}
-});
-},
-child: Text(_selectedMonths.length == 12 ? 'Сбросить' : 'Выбрать все'),
-),
-],
-),
-  Wrap(
-    spacing: 6,
-    runSpacing: 6,
-    children: List.generate(12, (index) {
-      final m = index + 1;
-      final selected = _selectedMonths.contains(m);
-      return FilterChip(
-        label: Text(_shortMonths[index]),
-        selected: selected,
-        onSelected: (val) {
+  Widget _buildMonthChip(int monthIndex, bool isDark) {
+    final m = monthIndex + 1;
+    final selected = _currentYearMonths.contains(m);
+    final cs = Theme.of(context).colorScheme;
+    final inactiveBorder = isDark ? Colors.grey.shade700 : Colors.grey.shade400;
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
           setState(() {
-            if (val) {
-              _selectedMonths.add(m);
+            if (selected) {
+              _currentYearMonths.remove(m);
             } else {
-              _selectedMonths.remove(m);
+              _currentYearMonths.add(m);
             }
           });
         },
-      );
-    }),
-  ),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 32,
+          decoration: BoxDecoration(
+            color: selected
+                ? cs.primary.withValues(alpha: isDark ? 0.28 : 0.16)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? cs.primary : inactiveBorder,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Center(
+            child: Text(
+              _shortMonths[monthIndex],
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                color: selected
+                    ? (isDark ? Colors.white : cs.primary)
+                    : (isDark ? Colors.grey.shade300 : Colors.black87),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currentMonths = _currentYearMonths;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          16 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Экспорт табеля в Excel',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(fontSize: 17.5, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left, size: 20),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 30),
+                    onPressed: () => setState(() {
+                      _year--;
+                      _monthsForYear(_year);
+                    }),
+                  ),
+                  Text(
+                    '$_year',
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right, size: 20),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 30),
+                    onPressed: () => setState(() {
+                      _year++;
+                      _monthsForYear(_year);
+                    }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _totalSelectedCount > currentMonths.length
+                        ? 'Месяцы за $_year г. (всего: $_totalSelectedCount):'
+                        : 'Месяцы за $_year г.:',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        if (currentMonths.length == 12) {
+                          currentMonths.clear();
+                        } else {
+                          currentMonths.addAll([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+                        }
+                      });
+                    },
+                    child: Text(currentMonths.length == 12 ? 'Сбросить' : 'Выбрать все'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _buildMonthChip(0, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(1, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(2, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(3, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(4, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(5, isDark),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  _buildMonthChip(6, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(7, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(8, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(9, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(10, isDark),
+                  const SizedBox(width: 6),
+                  _buildMonthChip(11, isDark),
+                ],
+              ),
   const SizedBox(height: 16),
   const Text('Часы под датами:', style: TextStyle(fontWeight: FontWeight.w600)),
   const SizedBox(height: 6),
   SegmentedButton<ExportHoursMode>(
-    segments: const [
-      ButtonSegment(value: ExportHoursMode.none, label: Text('Нет')),
-      ButtonSegment(value: ExportHoursMode.combined, label: Text('Вместе')),
-      ButtonSegment(value: ExportHoursMode.split, label: Text('2 строки')),
+    showSelectedIcon: false,
+    style: _compactSegmentStyle(),
+    segments: [
+      ButtonSegment(value: ExportHoursMode.none, label: _oneLineText('Нет')),
+      ButtonSegment(value: ExportHoursMode.combined, label: _oneLineText('Вместе')),
+      ButtonSegment(value: ExportHoursMode.split, label: _oneLineText('2 строки')),
     ],
     selected: {_hoursMode},
     onSelectionChanged: (v) => setState(() => _hoursMode = v.first),
@@ -183,24 +353,24 @@ child: Text(_selectedMonths.length == 12 ? 'Сбросить' : 'Выбрать 
   const Text('Оплата под датами:', style: TextStyle(fontWeight: FontWeight.w600)),
   const SizedBox(height: 6),
   SegmentedButton<ExportPayMode>(
-    segments: const [
-      ButtonSegment(value: ExportPayMode.none, label: Text('Нет')),
-      ButtonSegment(value: ExportPayMode.combined, label: Text('Вместе')),
-      ButtonSegment(value: ExportPayMode.split, label: Text('2 строки')),
+    showSelectedIcon: false,
+    style: _compactSegmentStyle(),
+    segments: [
+      ButtonSegment(value: ExportPayMode.none, label: _oneLineText('Нет')),
+      ButtonSegment(value: ExportPayMode.combined, label: _oneLineText('Вместе')),
+      ButtonSegment(value: ExportPayMode.split, label: _oneLineText('2 строки')),
     ],
     selected: {_payMode},
     onSelectionChanged: (v) => setState(() => _payMode = v.first),
   ),
-  const SizedBox(height: 10),
-  SwitchListTile(
-    contentPadding: EdgeInsets.zero,
-    title: const Text('Выводить строку выплат'),
+  const SizedBox(height: 12),
+  _compactSwitchRow(
+    title: 'Выводить строку выплат',
     value: _includePayouts,
     onChanged: (v) => setState(() => _includePayouts = v),
   ),
-  SwitchListTile(
-    contentPadding: EdgeInsets.zero,
-    title: const Text('Колонка «Итого» справа'),
+  _compactSwitchRow(
+    title: 'Колонка «Итого» справа',
     value: _includeTotals,
     onChanged: (v) => setState(() => _includeTotals = v),
   ),
