@@ -362,17 +362,20 @@ final dateToUse = existingEntry?.date ??
 targetDate ??
 _selectedDayForMonth(_currentVisibleMonth);
 
+final isDark = Theme.of(context).brightness == Brightness.dark;
 final result = await Navigator.push<Map<String, dynamic>>(
-context,
-PageRouteBuilder(
-transitionDuration: const Duration(milliseconds: 260),
-reverseTransitionDuration: const Duration(milliseconds: 210),
-pageBuilder: (context, animation, secondaryAnimation) => AddEntryScreen(
-initialDate: dateToUse,
-settings: widget.settings,
-dayEntriesCache: _dayEntriesCache,
-existingEntry: existingEntry,
-),
+  context,
+  PageRouteBuilder(
+    opaque: false,
+    transitionDuration: const Duration(milliseconds: 260),
+    reverseTransitionDuration: const Duration(milliseconds: 210),
+    pageBuilder: (context, animation, secondaryAnimation) => AddEntryScreen(
+      initialDate: dateToUse,
+      settings: widget.settings,
+      dayEntriesCache: _dayEntriesCache,
+      existingEntry: existingEntry,
+      underneathChild: _buildMainCalendarScaffold(isDark),
+    ),
 transitionsBuilder: (context, animation, secondaryAnimation, child) {
 final curved = CurvedAnimation(
 parent: animation,
@@ -573,16 +576,13 @@ controller: _verticalPageController,
 scrollDirection: Axis.vertical,
 physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
 allowImplicitScrolling: true,
-onPageChanged: (idx) {
-_verticalPageIndex = idx;
-if (idx == 0 && !_programmaticVerticalJump && _topRowController.hasClients) {
-_topRowController.jumpToPage(0);
-}
-if (idx == 1) {
-widget.onSettingsChanged();
-setState(() {});
-}
-},
+  onPageChanged: (idx) {
+    _verticalPageIndex = idx;
+    if (idx == 1) {
+      widget.onSettingsChanged();
+      setState(() {});
+    }
+  },
   children: [
     SettingsScreen(
       pageController: _topRowController,

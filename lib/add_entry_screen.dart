@@ -8,6 +8,7 @@ class AddEntryScreen extends StatefulWidget {
   final AppSettings settings;
   final Map<int, List<WorkEntry>> dayEntriesCache;
   final WorkEntry? existingEntry;
+  final Widget? underneathChild;
 
   const AddEntryScreen({
     super.key,
@@ -15,6 +16,7 @@ class AddEntryScreen extends StatefulWidget {
     required this.settings,
     required this.dayEntriesCache,
     this.existingEntry,
+    this.underneathChild,
   });
 
   @override
@@ -1172,7 +1174,9 @@ onPressed: () => _changeAccountingMonth(1),
 ),
 ),
 ),
-  const SizedBox.expand(),
+  IgnorePointer(
+    child: widget.underneathChild ?? const SizedBox.expand(),
+  ),
 ],
 ),
 );

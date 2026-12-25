@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
 import 'models.dart';
 import 'data_screen.dart';
 
@@ -71,7 +71,7 @@ final List<String> _shortDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб',
 void initState() {
 super.initState();
 _ownsPageController = widget.pageController == null;
-_pageController = widget.pageController ?? PageController(initialPage: 1);
+_pageController = widget.pageController ?? PageController(initialPage: 0);
 _settingsScrollController = ScrollController();
 _advancedCtrl = AnimationController(
 vsync: this,
@@ -644,61 +644,61 @@ fontSize: 19.5,
 },
 ),
 ),
-  body: NotificationListener<ScrollNotification>(
-    onNotification: (notification) {
-      final vCtrl = widget.verticalPageController;
-      if (vCtrl == null || !vCtrl.hasClients) return false;
+body: NotificationListener<ScrollNotification>(
+onNotification: (notification) {
+final vCtrl = widget.verticalPageController;
+if (vCtrl == null || !vCtrl.hasClients) return false;
 
-      if (notification is ScrollStartNotification &&
-          notification.metrics.axis == Axis.vertical &&
-          notification.depth == 1) {
-        _topTabStartedAtBottom = notification.metrics.pixels >=
-            notification.metrics.maxScrollExtent - 1.0;
-      } else if (notification is OverscrollNotification &&
-          notification.metrics.axis == Axis.vertical &&
-          notification.depth == 1 &&
-          _topTabStartedAtBottom &&
-          notification.overscroll > 0) {
-        final details = notification.dragDetails;
-        if (details != null) {
-          _verticalDrag ??= vCtrl.position.drag(
-            DragStartDetails(
-              globalPosition: details.globalPosition,
-              localPosition: details.localPosition,
-            ),
-                () => _verticalDrag = null,
-          );
-          _verticalDrag?.update(details);
-        }
-        return true;
-      } else if (notification is ScrollEndNotification &&
-          _verticalDrag != null) {
-        final drag = _verticalDrag!;
-        _verticalDrag = null;
-        _applyValues();
-        drag.end(
-          notification.dragDetails ?? DragEndDetails(primaryVelocity: 0),
-        );
-      }
-      return false;
-    },
-    child: PageView(
-      controller: _pageController,
-      physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
-      allowImplicitScrolling: true,
-      onPageChanged: (idx) {
-        if (idx != 1) {
-          _applyValues();
-          widget.onSettingsChanged?.call();
-        }
-      },
-          children: [
-            _buildNotesPlaceholderTab(),
-            ListView(
-              controller: _settingsScrollController,
-              physics: const ClampingScrollPhysics(),
-              padding: const EdgeInsets.all(14),
-              children: [
+if (notification is ScrollStartNotification &&
+notification.metrics.axis == Axis.vertical &&
+notification.depth == 1) {
+_topTabStartedAtBottom = notification.metrics.pixels >=
+notification.metrics.maxScrollExtent - 1.0;
+} else if (notification is OverscrollNotification &&
+notification.metrics.axis == Axis.vertical &&
+notification.depth == 1 &&
+_topTabStartedAtBottom &&
+notification.overscroll > 0) {
+final details = notification.dragDetails;
+if (details != null) {
+_verticalDrag ??= vCtrl.position.drag(
+DragStartDetails(
+globalPosition: details.globalPosition,
+localPosition: details.localPosition,
+),
+() => _verticalDrag = null,
+);
+_verticalDrag?.update(details);
+}
+return true;
+} else if (notification is ScrollEndNotification &&
+_verticalDrag != null) {
+final drag = _verticalDrag!;
+_verticalDrag = null;
+_applyValues();
+drag.end(
+notification.dragDetails ?? DragEndDetails(primaryVelocity: 0),
+);
+}
+return false;
+},
+child: PageView(
+controller: _pageController,
+physics: const FastSwipePagePhysics(speedMultiplier: 1.35),
+allowImplicitScrolling: true,
+onPageChanged: (idx) {
+if (idx != 1) {
+_applyValues();
+widget.onSettingsChanged?.call();
+}
+},
+children: [
+_buildNotesPlaceholderTab(),
+ListView(
+controller: _settingsScrollController,
+physics: const ClampingScrollPhysics(),
+padding: const EdgeInsets.all(14),
+children: [
 _sectionTitle('Тема оформления'),
 SegmentedButton<ThemeMode>(
 showSelectedIcon: false,
@@ -1031,12 +1031,12 @@ await widget.onSelectMonth!(month);
 if (mounted) setState(() {});
 }
 },
-  onOpenClearDates: _openClearDatesScreen,
+onOpenClearDates: _openClearDatesScreen,
 ),
-      ],
-    ),
-  ),
-  bottomNavigationBar: SafeArea(
+],
+),
+),
+bottomNavigationBar: SafeArea(
 child: Padding(
 padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
 child: FilledButton(
@@ -1535,3 +1535,4 @@ Widget build(BuildContext context) {
   );
 }
 }
+
